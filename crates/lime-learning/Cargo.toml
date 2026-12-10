@@ -1,0 +1,13 @@
+[package]
+name = "lime-learning"
+description = "LIME: SQLite store for the user's own conversion choices"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+lime-core = { path = "../lime-core" }
+rusqlite = { version = "0.37", features = ["bundled"] }
+
+[dev-dependencies]
+tempfile = "3"

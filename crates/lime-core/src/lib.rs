@@ -2,11 +2,14 @@
 
 pub mod converter;
 pub mod dict;
-pub mod engine;
+mod learned;
+pub mod learning;
 pub mod romaji;
+pub mod session;
 #[cfg(test)]
 mod testing;
 
 pub use converter::{Converter, Segment};
 pub use dict::{DictError, Dictionary};
-pub use engine::LiveEngine;
+pub use learning::{Learning, NoLearning};
+pub use session::{CandidateList, FunctionKey, InputMode, Key, PreeditSegment, Reaction, SegmentStyle, Session, View};

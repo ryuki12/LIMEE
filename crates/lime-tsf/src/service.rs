@@ -3,19 +3,25 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use windows::core::{implement, IUnknownImpl, Interface, Ref, Result, BOOL};
+use lime_core::{InputMode, Key};
+use windows::core::{implement, IUnknownImpl, Interface, Ref, Result, BOOL, GUID};
 use windows::Win32::Foundation::{E_FAIL, E_POINTER, LPARAM, WPARAM};
+use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
 use windows::Win32::UI::TextServices::{
-    ITfComposition, ITfCompositionSink, ITfCompositionSink_Impl, ITfContext, ITfKeyEventSink,
+    CLSID_TF_CategoryMgr, IEnumTfDisplayAttributeInfo, ITfCategoryMgr, ITfComposition,
+    ITfCompositionSink, ITfCompositionSink_Impl, ITfContext, ITfDisplayAttributeInfo,
+    ITfDisplayAttributeProvider, ITfDisplayAttributeProvider_Impl, ITfKeyEventSink,
     ITfKeyEventSink_Impl, ITfKeystrokeMgr, ITfTextInputProcessor_Impl, ITfTextInputProcessorEx,
-    ITfTextInputProcessorEx_Impl, ITfThreadMgr,
+    ITfTextInputProcessorEx_Impl, ITfThreadMgr, ITfUIElementMgr,
 };
 
+use crate::display_attr::{attribute_info, AttrAtoms, AttributeEnum};
 use crate::dll::ObjectGuard;
 use crate::edit_session::{request, EditOp};
 use crate::guard::{guard_key, guard_recovering};
-use crate::keys::{classify_key, KeyAction, KeyDecision, Modifiers};
+use crate::keys::{is_eaten, route, KeyContext, Modifiers, Route};
+use crate::lang_bar::InputModeIndicator;
 use crate::state::{Shared, StaOnly};
 
 struct Activation {
@@ -23,7 +29,13 @@ struct Activation {
     client_id: u32,
 }
 
-#[implement(ITfTextInputProcessorEx, ITfKeyEventSink, ITfCompositionSink, Agile = false)]
+#[implement(
+    ITfTextInputProcessorEx,
+    ITfKeyEventSink,
+    ITfCompositionSink,
+    ITfDisplayAttributeProvider,
+    Agile = false
+)]
 pub struct LimeTextService {
     _guard: ObjectGuard,
     shared: StaOnly<Rc<Shared>>,
@@ -48,6 +60,7 @@ impl Default for LimeTextService {
 
 fn is_down(vk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY) -> bool {
     // The high bit of GetKeyState is "currently down".
+    // SAFETY: COM call on interfaces held by this service; arguments outlive the call.
     unsafe { GetKeyState(i32::from(vk.0)) < 0 }
 }
 
@@ -70,9 +83,26 @@ impl LimeTextService_Impl {
         let thread_mgr = thread_mgr.ok()?.clone();
         let keystroke: ITfKeystrokeMgr = thread_mgr.cast()?;
         let sink: ITfKeyEventSink = self.to_object().to_interface();
+        // SAFETY: COM call on interfaces held by this service; arguments outlive the call.
         unsafe { keystroke.AdviseKeyEventSink(client_id, &sink, true)? };
+        let ui_manager = thread_mgr.cast::<ITfUIElementMgr>().ok();
         *self.activation.borrow_mut() = Some(Activation { thread_mgr, client_id });
+        self.shared.ui_elements.borrow_mut().attach(ui_manager);
+        self.install_ui();
         Ok(())
+    }
+
+    /// Underlines and the mode indicator are polish: if either cannot be set
+    /// up, the IME still types, just without that nicety.
+    fn install_ui(&self) {
+        // SAFETY: COM call on interfaces held by this service; arguments outlive the call.
+        let atoms = unsafe {
+            CoCreateInstance::<_, ITfCategoryMgr>(&CLSID_TF_CategoryMgr, None, CLSCTX_INPROC_SERVER)
+        }
+        .and_then(|manager| AttrAtoms::register(&manager));
+        self.shared.atoms.set(atoms.unwrap_or_default());
+        let mode = self.shared.view.borrow().mode;
+        *self.shared.indicator.borrow_mut() = InputModeIndicator::add(mode).ok();
     }
 
     fn client_id(&self) -> Result<u32> {
@@ -84,43 +114,50 @@ impl LimeTextService_Impl {
         request(context, self.client_id()?, &sink, &self.shared, op)
     }
 
-    fn decide(&self, wparam: WPARAM) -> KeyDecision {
-        let composing = !self.shared.engine.borrow().is_empty();
-        classify_key(wparam.0 as u32, read_modifiers(), composing)
+    fn key_context(&self) -> KeyContext {
+        let view = self.shared.view.borrow();
+        KeyContext { mode: view.mode, composing: !view.preedit.is_empty() }
     }
 
-    fn apply(&self, context: &ITfContext, action: KeyAction) -> Result<()> {
-        let op = match action {
-            KeyAction::Char(c) => {
-                if !self.shared.engine.borrow_mut().push_char(c) {
-                    return Ok(());
-                }
-                EditOp::Update
-            }
-            KeyAction::Backspace => {
-                self.shared.engine.borrow_mut().backspace();
-                if self.shared.engine.borrow().is_empty() {
-                    EditOp::End { commit: false }
-                } else {
-                    EditOp::Update
-                }
-            }
-            KeyAction::Commit => EditOp::End { commit: true },
-            KeyAction::Cancel => EditOp::End { commit: false },
-        };
-        self.edit(context, op)
+    /// Takes the session's current view as the one on screen and shows its mode.
+    fn adopt_view(&self) -> lime_core::View {
+        let view = self.shared.session.borrow().view();
+        *self.shared.view.borrow_mut() = view.clone();
+        self.show_mode(view.mode);
+        view
     }
 
-    /// Commits whatever is pending on the composition's own context.
-    fn commit_pending(&self) -> Result<()> {
-        let active = self.shared.composition.borrow().clone();
-        match active {
-            Some(active) => self.edit(&active.context, EditOp::End { commit: true }),
-            None => {
-                self.shared.engine.borrow_mut().clear();
-                Ok(())
-            }
+    fn show_mode(&self, mode: InputMode) {
+        if let Some(indicator) = self.shared.indicator.borrow().as_ref() {
+            // The language bar is told lazily; a failed update only leaves a stale glyph.
+            let _ = indicator.set_mode(mode);
         }
+    }
+
+    /// Runs `key` through the session and renders the outcome. Returns whether
+    /// the key was consumed.
+    fn handle(&self, context: &ITfContext, key: Key) -> Result<bool> {
+        let was_composing = self.key_context().composing;
+        let reaction = self.shared.session.borrow_mut().handle(key);
+        let view = self.adopt_view();
+        if reaction.commit.is_some() || was_composing || !view.preedit.is_empty() {
+            self.edit(context, EditOp::Apply { commit: reaction.commit, view })?;
+        }
+        Ok(reaction.consumed)
+    }
+
+    /// Keeps the text on screen as final and forgets the composition.
+    fn finalize(&self, context: &ITfContext) -> Result<()> {
+        let ended = self.edit(context, EditOp::Finalize);
+        self.forget_composition();
+        ended
+    }
+
+    fn forget_composition(&self) {
+        *self.shared.composition.borrow_mut() = None;
+        self.shared.session.borrow_mut().reset();
+        self.adopt_view();
+        self.shared.hide_candidates();
     }
 }
 
@@ -131,14 +168,24 @@ impl ITfTextInputProcessor_Impl for LimeTextService_Impl {
 
     fn Deactivate(&self) -> Result<()> {
         self.guarded(|| {
-            let committed = self.commit_pending();
+            let active = self.shared.composition.borrow().clone();
+            let committed = match active {
+                Some(active) => self.finalize(&active.context),
+                None => Ok(()),
+            };
+            self.shared.hide_candidates();
+            self.shared.ui_elements.borrow_mut().attach(None);
+            let removed = match self.shared.indicator.borrow_mut().take() {
+                Some(indicator) => indicator.remove(),
+                None => Ok(()),
+            };
             let Some(activation) = self.activation.borrow_mut().take() else {
-                return committed;
+                return committed.and(removed);
             };
             let keystroke: ITfKeystrokeMgr = activation.thread_mgr.cast()?;
+            // SAFETY: COM call on interfaces held by this service; arguments outlive the call.
             let unadvised = unsafe { keystroke.UnadviseKeyEventSink(activation.client_id) };
-            *self.shared.composition.borrow_mut() = None;
-            committed.and(unadvised)
+            committed.and(removed).and(unadvised)
         })
     }
 }
@@ -155,7 +202,10 @@ impl ITfKeyEventSink_Impl for LimeTextService_Impl {
     }
 
     fn OnTestKeyDown(&self, _pic: Ref<ITfContext>, wparam: WPARAM, _lparam: LPARAM) -> Result<BOOL> {
-        self.guarded_key(|| Ok(matches!(self.decide(wparam), KeyDecision::Eat(_)).into()))
+        self.guarded_key(|| {
+            let ctx = self.key_context();
+            Ok(is_eaten(route(wparam.0 as u32, read_modifiers(), ctx), ctx).into())
+        })
     }
 
     // Key-up is never eaten: the application sees a lone WM_KEYUP for keys we
@@ -165,18 +215,17 @@ impl ITfKeyEventSink_Impl for LimeTextService_Impl {
     }
 
     fn OnKeyDown(&self, pic: Ref<ITfContext>, wparam: WPARAM, _lparam: LPARAM) -> Result<BOOL> {
-        self.guarded_key(|| match self.decide(wparam) {
-            KeyDecision::Eat(action) => {
+        self.guarded_key(|| match route(wparam.0 as u32, read_modifiers(), self.key_context()) {
+            Route::Handle(key) => {
                 let context = pic.ok().map_err(|_| E_POINTER)?;
-                self.apply(context, action)?;
-                Ok(true.into())
+                Ok(self.handle(context, key)?.into())
             }
-            KeyDecision::CommitAndPass => {
+            Route::FinalizeAndPass => {
                 let context = pic.ok().map_err(|_| E_POINTER)?;
-                self.edit(context, EditOp::End { commit: true })?;
+                self.finalize(context)?;
                 Ok(false.into())
             }
-            KeyDecision::Pass => Ok(false.into()),
+            Route::Pass => Ok(false.into()),
         })
     }
 
@@ -184,7 +233,7 @@ impl ITfKeyEventSink_Impl for LimeTextService_Impl {
         self.guarded_key(|| Ok(false.into()))
     }
 
-    fn OnPreservedKey(&self, _pic: Ref<ITfContext>, _rguid: *const windows::core::GUID) -> Result<BOOL> {
+    fn OnPreservedKey(&self, _pic: Ref<ITfContext>, _rguid: *const GUID) -> Result<BOOL> {
         self.guarded_key(|| Ok(false.into()))
     }
 }
@@ -194,9 +243,25 @@ impl ITfCompositionSink_Impl for LimeTextService_Impl {
         self.guarded(|| {
             // The application ended the composition (focus change, click, ...);
             // keep no state that refers to it.
-            *self.shared.composition.borrow_mut() = None;
-            self.shared.engine.borrow_mut().clear();
+            self.forget_composition();
             Ok(())
+        })
+    }
+}
+
+// The pointer parameters come from the fixed COM method signature, which the
+// trait cannot mark `unsafe`; they are null-checked before use.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+impl ITfDisplayAttributeProvider_Impl for LimeTextService_Impl {
+    fn EnumDisplayAttributeInfo(&self) -> Result<IEnumTfDisplayAttributeInfo> {
+        self.guarded(|| Ok(AttributeEnum::new(0).into()))
+    }
+
+    fn GetDisplayAttributeInfo(&self, guid: *const GUID) -> Result<ITfDisplayAttributeInfo> {
+        self.guarded(|| {
+            // SAFETY: COM passes a valid GUID pointer; null is rejected first.
+            let guid = unsafe { guid.as_ref() }.ok_or(E_POINTER)?;
+            attribute_info(guid)
         })
     }
 }

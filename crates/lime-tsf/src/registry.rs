@@ -18,7 +18,7 @@ use windows::Win32::System::Registry::{
 use windows::Win32::UI::Input::KeyboardAndMouse::HKL;
 use windows::Win32::UI::TextServices::{
     CLSID_TF_CategoryMgr, CLSID_TF_InputProcessorProfiles, ITfCategoryMgr,
-    ITfInputProcessorProfileMgr, GUID_TFCAT_TIPCAP_IMMERSIVESUPPORT,
+    ITfInputProcessorProfileMgr, GUID_TFCAT_DISPLAYATTRIBUTEPROVIDER, GUID_TFCAT_TIPCAP_IMMERSIVESUPPORT,
     GUID_TFCAT_TIPCAP_SYSTRAYSUPPORT, GUID_TFCAT_TIP_KEYBOARD,
 };
 
@@ -26,9 +26,11 @@ use crate::dll::module_handle;
 use crate::guids::{guid_to_registry_string, CLSID_LIME, GUID_LIME_PROFILE, LANGID_JAPANESE, SERVICE_NAME};
 
 /// Keyboard TIP, plus the two capabilities Windows 8+ requires before it shows
-/// a TIP in Store apps and on the taskbar input indicator.
-const CATEGORIES: [GUID; 3] = [
+/// a TIP in Store apps and on the taskbar input indicator, and the display
+/// attribute provider category so applications can ask how to underline.
+const CATEGORIES: [GUID; 4] = [
     GUID_TFCAT_TIP_KEYBOARD,
+    GUID_TFCAT_DISPLAYATTRIBUTEPROVIDER,
     GUID_TFCAT_TIPCAP_IMMERSIVESUPPORT,
     GUID_TFCAT_TIPCAP_SYSTRAYSUPPORT,
 ];

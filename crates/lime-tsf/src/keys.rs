@@ -1,21 +1,44 @@
-//! Pure key classification. Kept free of COM so it can be unit-tested; the
+//! Pure key handling: Win32 virtual keys to `lime_core::Key`, and the rule that
+//! decides whether a key is eaten. Free of COM so it can be unit-tested; the
 //! service only gathers the modifier state and acts on the decision.
 
-/// Virtual-key codes used here, spelled out so this module needs no Win32 types.
+use lime_core::{FunctionKey, InputMode, Key};
+
+/// Virtual-key codes, spelled out so this module needs no Win32 types. A test
+/// below pins each of them to the constant in Microsoft's metadata.
 const VK_BACK: u32 = 0x08;
 const VK_RETURN: u32 = 0x0D;
 const VK_SHIFT: u32 = 0x10;
 const VK_CONTROL: u32 = 0x11;
 const VK_MENU: u32 = 0x12;
 const VK_CAPITAL: u32 = 0x14;
+const VK_KANJI: u32 = 0x19;
 const VK_ESCAPE: u32 = 0x1B;
+const VK_CONVERT: u32 = 0x1C;
+const VK_NONCONVERT: u32 = 0x1D;
+const VK_SPACE: u32 = 0x20;
+const VK_LEFT: u32 = 0x25;
+const VK_UP: u32 = 0x26;
+const VK_RIGHT: u32 = 0x27;
+const VK_DOWN: u32 = 0x28;
+const VK_DELETE: u32 = 0x2E;
+const VK_0: u32 = 0x30;
+const VK_9: u32 = 0x39;
 const VK_A: u32 = 0x41;
 const VK_Z: u32 = 0x5A;
+const VK_F6: u32 = 0x75;
+const VK_F7: u32 = 0x76;
+const VK_F8: u32 = 0x77;
+const VK_F9: u32 = 0x78;
+const VK_F10: u32 = 0x79;
 const VK_LSHIFT: u32 = 0xA0;
 const VK_RMENU: u32 = 0xA5;
 const VK_OEM_COMMA: u32 = 0xBC;
 const VK_OEM_MINUS: u32 = 0xBD;
 const VK_OEM_PERIOD: u32 = 0xBE;
+const VK_OEM_3: u32 = 0xC0;
+const VK_OEM_AUTO: u32 = 0xF3;
+const VK_OEM_ENLW: u32 = 0xF4;
 
 /// Snapshot of the modifier keys at the time of the key event.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -25,30 +48,23 @@ pub struct Modifiers {
     pub alt: bool,
 }
 
-impl Modifiers {
-    fn any(self) -> bool {
-        self.shift || self.ctrl || self.alt
-    }
-}
-
-/// What the engine should do with a key the service consumes.
+/// What the key rules need to know about the composition. Taken from the last
+/// `View` the session produced, so asking never touches the session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeyAction {
-    Char(char),
-    Backspace,
-    Commit,
-    Cancel,
+pub struct KeyContext {
+    pub mode: InputMode,
+    pub composing: bool,
 }
 
 /// What the service should do with a key event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeyDecision {
-    /// Consume the key and apply the action.
-    Eat(KeyAction),
-    /// Commit the current composition, then let the key reach the application.
-    /// Otherwise arrows, Space and the like would move the caret away from a
-    /// composition that is still open.
-    CommitAndPass,
+pub enum Route {
+    /// Give the key to the session.
+    Handle(Key),
+    /// Not a key the session knows, but a composition is open: keep what is on
+    /// screen as final text and let the key reach the application. Without
+    /// this, Tab or Ctrl+C would act on text that is still underlined.
+    FinalizeAndPass,
     /// Not ours.
     Pass,
 }
@@ -60,6 +76,7 @@ fn is_modifier_key(vk: u32) -> bool {
 fn char_for_key(vk: u32) -> Option<char> {
     match vk {
         VK_A..=VK_Z => char::from_u32(vk - VK_A + u32::from('a')),
+        VK_0..=VK_9 => char::from_u32(vk - VK_0 + u32::from('0')),
         VK_OEM_MINUS => Some('-'),
         VK_OEM_COMMA => Some(','),
         VK_OEM_PERIOD => Some('.'),
@@ -67,93 +84,277 @@ fn char_for_key(vk: u32) -> Option<char> {
     }
 }
 
-/// Decides what to do with a key press given the composition state.
-pub fn classify_key(vk: u32, mods: Modifiers, composing: bool) -> KeyDecision {
-    // A bare modifier press must not end a composition (Shift is held before
-    // typing a capital, Ctrl before a shortcut).
-    if is_modifier_key(vk) {
-        return KeyDecision::Pass;
+fn function_key(vk: u32) -> Option<FunctionKey> {
+    match vk {
+        VK_F6 => Some(FunctionKey::Hiragana),
+        VK_F7 => Some(FunctionKey::FullKatakana),
+        VK_F8 => Some(FunctionKey::HalfKatakana),
+        VK_F9 => Some(FunctionKey::FullAlphanumeric),
+        VK_F10 => Some(FunctionKey::HalfAlphanumeric),
+        _ => None,
     }
-    if !mods.any()
-        && let Some(c) = char_for_key(vk)
-    {
-        return KeyDecision::Eat(KeyAction::Char(c));
+}
+
+/// Keys that mean the same with or without Shift held. Shift+letter is left
+/// out on purpose: a capital letter is typed text, not romaji, so it goes to
+/// the application (ending any composition first).
+fn plain_key(vk: u32) -> Option<Key> {
+    if let Some(c) = char_for_key(vk) {
+        return Some(Key::Char(c));
     }
-    if !composing {
-        return KeyDecision::Pass;
-    }
-    if mods.any() {
-        return KeyDecision::CommitAndPass;
+    if let Some(f) = function_key(vk) {
+        return Some(Key::Function(f));
     }
     match vk {
-        VK_BACK => KeyDecision::Eat(KeyAction::Backspace),
-        VK_RETURN => KeyDecision::Eat(KeyAction::Commit),
-        VK_ESCAPE => KeyDecision::Eat(KeyAction::Cancel),
-        _ => KeyDecision::CommitAndPass,
+        VK_BACK => Some(Key::Backspace),
+        VK_RETURN => Some(Key::Enter),
+        VK_ESCAPE => Some(Key::Escape),
+        VK_SPACE => Some(Key::Space),
+        VK_CONVERT => Some(Key::Henkan),
+        VK_NONCONVERT => Some(Key::Muhenkan),
+        VK_UP => Some(Key::Up),
+        VK_DOWN => Some(Key::Down),
+        VK_LEFT => Some(Key::Left),
+        VK_RIGHT => Some(Key::Right),
+        // A JIS keyboard's 半角/全角 reports one of these three depending on the
+        // driver and on whether the IME is on; only key-down reaches us.
+        VK_KANJI | VK_OEM_AUTO | VK_OEM_ENLW => Some(Key::ToggleMode),
+        _ => None,
+    }
+}
+
+/// Resolves a virtual key and the modifiers into a session key. `None` means
+/// the key is not one the IME defines.
+pub fn translate(vk: u32, mods: Modifiers) -> Option<Key> {
+    match (mods.ctrl, mods.alt, mods.shift) {
+        (false, false, false) => plain_key(vk),
+        (false, false, true) => match vk {
+            VK_SPACE => Some(Key::ShiftSpace),
+            VK_LEFT => Some(Key::ShiftLeft),
+            VK_RIGHT => Some(Key::ShiftRight),
+            _ => None,
+        },
+        (true, false, false) if vk == VK_DELETE => Some(Key::CtrlDelete),
+        // Alt + ` toggles the mode on a US layout, where there is no 半角/全角 key.
+        (false, true, false) if vk == VK_OEM_3 => Some(Key::ToggleMode),
+        _ => None,
+    }
+}
+
+/// Whether the session would consume `key`. This must never answer `false`
+/// for a key the session consumes (the application would get it instead), so
+/// where SPEC leaves a corner open it errs towards `true`; `OnKeyDown` then
+/// reports what the session really did, and a key it declines still reaches
+/// the application.
+pub fn would_consume(key: Key, ctx: KeyContext) -> bool {
+    if ctx.composing {
+        return true;
+    }
+    match key {
+        Key::ToggleMode | Key::Henkan | Key::Muhenkan => true,
+        Key::Char(c) => ctx.mode == InputMode::Japanese && !c.is_ascii_digit(),
+        // A full-width space, Japanese mode only.
+        Key::Space => ctx.mode == InputMode::Japanese,
+        _ => false,
+    }
+}
+
+/// The single decision `OnTestKeyDown` and `OnKeyDown` share.
+pub fn route(vk: u32, mods: Modifiers, ctx: KeyContext) -> Route {
+    match translate(vk, mods) {
+        Some(key) => Route::Handle(key),
+        None if ctx.composing && !is_modifier_key(vk) => Route::FinalizeAndPass,
+        None => Route::Pass,
+    }
+}
+
+/// Whether `OnTestKeyDown` reports the key as eaten.
+pub fn is_eaten(route: Route, ctx: KeyContext) -> bool {
+    match route {
+        Route::Handle(key) => would_consume(key, ctx),
+        // Eaten only so that `OnKeyDown` runs; it then lets the key through.
+        Route::FinalizeAndPass => true,
+        Route::Pass => false,
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use windows::Win32::UI::Input::KeyboardAndMouse as win;
+
     use super::*;
 
     const NONE: Modifiers = Modifiers { shift: false, ctrl: false, alt: false };
     const SHIFT: Modifiers = Modifiers { shift: true, ctrl: false, alt: false };
     const CTRL: Modifiers = Modifiers { shift: false, ctrl: true, alt: false };
     const ALT: Modifiers = Modifiers { shift: false, ctrl: false, alt: true };
+    const IDLE_JA: KeyContext = KeyContext { mode: InputMode::Japanese, composing: false };
+    const IDLE_EN: KeyContext = KeyContext { mode: InputMode::Alphanumeric, composing: false };
+    const TYPING: KeyContext = KeyContext { mode: InputMode::Japanese, composing: true };
 
     #[test]
-    fn letters_become_lowercase_chars_in_any_state() {
-        assert_eq!(classify_key(0x41, NONE, false), KeyDecision::Eat(KeyAction::Char('a')));
-        assert_eq!(classify_key(0x5A, NONE, true), KeyDecision::Eat(KeyAction::Char('z')));
-        assert_eq!(classify_key(0x4B, NONE, false), KeyDecision::Eat(KeyAction::Char('k')));
-    }
-
-    #[test]
-    fn punctuation_keys_map_to_romaji_chars() {
-        assert_eq!(classify_key(0xBD, NONE, false), KeyDecision::Eat(KeyAction::Char('-')));
-        assert_eq!(classify_key(0xBC, NONE, false), KeyDecision::Eat(KeyAction::Char(',')));
-        assert_eq!(classify_key(0xBE, NONE, false), KeyDecision::Eat(KeyAction::Char('.')));
-    }
-
-    #[test]
-    fn modified_letters_are_not_eaten_outside_composition() {
-        assert_eq!(classify_key(0x41, SHIFT, false), KeyDecision::Pass);
-        assert_eq!(classify_key(0x43, CTRL, false), KeyDecision::Pass);
-        assert_eq!(classify_key(0x58, ALT, false), KeyDecision::Pass);
-        assert_eq!(classify_key(0xBD, SHIFT, false), KeyDecision::Pass);
-    }
-
-    #[test]
-    fn modified_keys_commit_a_running_composition() {
-        assert_eq!(classify_key(0x41, SHIFT, true), KeyDecision::CommitAndPass);
-        assert_eq!(classify_key(0x43, CTRL, true), KeyDecision::CommitAndPass);
-        assert_eq!(classify_key(0x0D, ALT, true), KeyDecision::CommitAndPass);
-    }
-
-    #[test]
-    fn editing_keys_are_eaten_only_while_composing() {
-        assert_eq!(classify_key(0x08, NONE, true), KeyDecision::Eat(KeyAction::Backspace));
-        assert_eq!(classify_key(0x0D, NONE, true), KeyDecision::Eat(KeyAction::Commit));
-        assert_eq!(classify_key(0x1B, NONE, true), KeyDecision::Eat(KeyAction::Cancel));
-        assert_eq!(classify_key(0x08, NONE, false), KeyDecision::Pass);
-        assert_eq!(classify_key(0x0D, NONE, false), KeyDecision::Pass);
-        assert_eq!(classify_key(0x1B, NONE, false), KeyDecision::Pass);
-    }
-
-    #[test]
-    fn other_keys_commit_while_composing_and_pass_otherwise() {
-        for vk in [0x20, 0x25, 0x26, 0x27, 0x28, 0x30, 0x70] {
-            assert_eq!(classify_key(vk, NONE, true), KeyDecision::CommitAndPass, "vk {vk:#x}");
-            assert_eq!(classify_key(vk, NONE, false), KeyDecision::Pass, "vk {vk:#x}");
+    fn virtual_key_constants_match_microsoft_metadata() {
+        let pairs = [
+            (VK_BACK, win::VK_BACK),
+            (VK_RETURN, win::VK_RETURN),
+            (VK_SHIFT, win::VK_SHIFT),
+            (VK_CONTROL, win::VK_CONTROL),
+            (VK_MENU, win::VK_MENU),
+            (VK_CAPITAL, win::VK_CAPITAL),
+            (VK_KANJI, win::VK_KANJI),
+            (VK_ESCAPE, win::VK_ESCAPE),
+            (VK_CONVERT, win::VK_CONVERT),
+            (VK_NONCONVERT, win::VK_NONCONVERT),
+            (VK_SPACE, win::VK_SPACE),
+            (VK_LEFT, win::VK_LEFT),
+            (VK_UP, win::VK_UP),
+            (VK_RIGHT, win::VK_RIGHT),
+            (VK_DOWN, win::VK_DOWN),
+            (VK_DELETE, win::VK_DELETE),
+            (VK_0, win::VK_0),
+            (VK_9, win::VK_9),
+            (VK_A, win::VK_A),
+            (VK_Z, win::VK_Z),
+            (VK_F6, win::VK_F6),
+            (VK_F7, win::VK_F7),
+            (VK_F8, win::VK_F8),
+            (VK_F9, win::VK_F9),
+            (VK_F10, win::VK_F10),
+            (VK_LSHIFT, win::VK_LSHIFT),
+            (VK_RMENU, win::VK_RMENU),
+            (VK_OEM_COMMA, win::VK_OEM_COMMA),
+            (VK_OEM_MINUS, win::VK_OEM_MINUS),
+            (VK_OEM_PERIOD, win::VK_OEM_PERIOD),
+            (VK_OEM_3, win::VK_OEM_3),
+            (VK_OEM_AUTO, win::VK_OEM_AUTO),
+            (VK_OEM_ENLW, win::VK_OEM_ENLW),
+        ];
+        for (ours, theirs) in pairs {
+            assert_eq!(ours, u32::from(theirs.0), "vk {ours:#x}");
         }
+    }
+
+    #[test]
+    fn typed_characters_become_char_keys() {
+        assert_eq!(translate(0x41, NONE), Some(Key::Char('a')));
+        assert_eq!(translate(0x5A, NONE), Some(Key::Char('z')));
+        assert_eq!(translate(0xBD, NONE), Some(Key::Char('-')));
+        assert_eq!(translate(0xBC, NONE), Some(Key::Char(',')));
+        assert_eq!(translate(0xBE, NONE), Some(Key::Char('.')));
+        assert_eq!(translate(0x30, NONE), Some(Key::Char('0')));
+        assert_eq!(translate(0x39, NONE), Some(Key::Char('9')));
+    }
+
+    #[test]
+    fn shifted_letters_and_ctrl_alt_combinations_are_not_ours() {
+        assert_eq!(translate(0x41, SHIFT), None);
+        assert_eq!(translate(0x31, SHIFT), None);
+        assert_eq!(translate(0x43, CTRL), None);
+        assert_eq!(translate(0x58, ALT), None);
+        assert_eq!(translate(VK_RETURN, ALT), None);
+        assert_eq!(translate(VK_BACK, CTRL), None);
+    }
+
+    #[test]
+    fn editing_and_navigation_keys_are_translated() {
+        assert_eq!(translate(VK_BACK, NONE), Some(Key::Backspace));
+        assert_eq!(translate(VK_RETURN, NONE), Some(Key::Enter));
+        assert_eq!(translate(VK_ESCAPE, NONE), Some(Key::Escape));
+        assert_eq!(translate(VK_SPACE, NONE), Some(Key::Space));
+        assert_eq!(translate(VK_SPACE, SHIFT), Some(Key::ShiftSpace));
+        assert_eq!(translate(VK_UP, NONE), Some(Key::Up));
+        assert_eq!(translate(VK_DOWN, NONE), Some(Key::Down));
+        assert_eq!(translate(VK_LEFT, NONE), Some(Key::Left));
+        assert_eq!(translate(VK_RIGHT, NONE), Some(Key::Right));
+        assert_eq!(translate(VK_LEFT, SHIFT), Some(Key::ShiftLeft));
+        assert_eq!(translate(VK_RIGHT, SHIFT), Some(Key::ShiftRight));
+        assert_eq!(translate(VK_UP, SHIFT), None);
+    }
+
+    #[test]
+    fn henkan_muhenkan_and_function_keys_are_translated() {
+        assert_eq!(translate(VK_CONVERT, NONE), Some(Key::Henkan));
+        assert_eq!(translate(VK_NONCONVERT, NONE), Some(Key::Muhenkan));
+        assert_eq!(translate(VK_F6, NONE), Some(Key::Function(FunctionKey::Hiragana)));
+        assert_eq!(translate(VK_F7, NONE), Some(Key::Function(FunctionKey::FullKatakana)));
+        assert_eq!(translate(VK_F8, NONE), Some(Key::Function(FunctionKey::HalfKatakana)));
+        assert_eq!(translate(VK_F9, NONE), Some(Key::Function(FunctionKey::FullAlphanumeric)));
+        assert_eq!(translate(VK_F10, NONE), Some(Key::Function(FunctionKey::HalfAlphanumeric)));
+        assert_eq!(translate(0x74, NONE), None);
+        assert_eq!(translate(0x7A, NONE), None);
+    }
+
+    #[test]
+    fn mode_toggle_keys_are_translated() {
+        for vk in [VK_KANJI, VK_OEM_AUTO, VK_OEM_ENLW] {
+            assert_eq!(translate(vk, NONE), Some(Key::ToggleMode), "vk {vk:#x}");
+        }
+        assert_eq!(translate(VK_OEM_3, ALT), Some(Key::ToggleMode));
+        assert_eq!(translate(VK_OEM_3, NONE), None);
+    }
+
+    #[test]
+    fn ctrl_delete_is_translated_but_plain_delete_is_not() {
+        assert_eq!(translate(VK_DELETE, CTRL), Some(Key::CtrlDelete));
+        assert_eq!(translate(VK_DELETE, NONE), None);
+    }
+
+    #[test]
+    fn idle_japanese_mode_eats_romaji_space_and_mode_keys_only() {
+        assert!(would_consume(Key::Char('k'), IDLE_JA));
+        assert!(would_consume(Key::Char('-'), IDLE_JA));
+        assert!(!would_consume(Key::Char('5'), IDLE_JA));
+        assert!(would_consume(Key::Space, IDLE_JA));
+        for key in [Key::Henkan, Key::Muhenkan, Key::ToggleMode] {
+            assert!(would_consume(key, IDLE_JA), "{key:?}");
+        }
+        for key in [Key::Backspace, Key::Enter, Key::Escape, Key::Left, Key::Up, Key::ShiftSpace] {
+            assert!(!would_consume(key, IDLE_JA), "{key:?}");
+        }
+    }
+
+    #[test]
+    fn idle_alphanumeric_mode_only_eats_mode_keys() {
+        assert!(!would_consume(Key::Char('k'), IDLE_EN));
+        assert!(!would_consume(Key::Space, IDLE_EN));
+        assert!(would_consume(Key::Henkan, IDLE_EN));
+        assert!(would_consume(Key::Muhenkan, IDLE_EN));
+        assert!(would_consume(Key::ToggleMode, IDLE_EN));
+    }
+
+    #[test]
+    fn every_translated_key_is_eaten_while_composing() {
+        for key in [Key::Backspace, Key::Enter, Key::Escape, Key::Down, Key::CtrlDelete, Key::Char('5')] {
+            assert!(would_consume(key, TYPING), "{key:?}");
+        }
+    }
+
+    #[test]
+    fn untranslated_keys_finalize_only_while_composing() {
+        assert_eq!(route(0x09, NONE, TYPING), Route::FinalizeAndPass);
+        assert_eq!(route(0x43, CTRL, TYPING), Route::FinalizeAndPass);
+        assert_eq!(route(0x41, SHIFT, TYPING), Route::FinalizeAndPass);
+        assert_eq!(route(0x09, NONE, IDLE_JA), Route::Pass);
+        assert_eq!(route(0x43, CTRL, IDLE_JA), Route::Pass);
     }
 
     #[test]
     fn bare_modifier_presses_never_end_a_composition() {
         for vk in [0x10, 0x11, 0x12, 0x14, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5] {
-            assert_eq!(classify_key(vk, SHIFT, true), KeyDecision::Pass, "vk {vk:#x}");
-            assert_eq!(classify_key(vk, NONE, true), KeyDecision::Pass, "vk {vk:#x}");
+            assert_eq!(route(vk, SHIFT, TYPING), Route::Pass, "vk {vk:#x}");
+            assert_eq!(route(vk, NONE, TYPING), Route::Pass, "vk {vk:#x}");
         }
+    }
+
+    #[test]
+    fn test_key_down_agrees_with_the_route() {
+        let a = route(0x41, NONE, IDLE_JA);
+        assert!(is_eaten(a, IDLE_JA));
+        let digit = route(0x35, NONE, IDLE_JA);
+        assert!(!is_eaten(digit, IDLE_JA));
+        let tab = route(0x09, NONE, TYPING);
+        assert!(is_eaten(tab, TYPING));
+        let tab_idle = route(0x09, NONE, IDLE_JA);
+        assert!(!is_eaten(tab_idle, IDLE_JA));
     }
 }

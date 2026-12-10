@@ -1,4 +1,4 @@
-//! Per-keystroke latency of the live conversion against the real dictionary.
+//! Per-keystroke latency of the live conversion and of `Session` against the real dictionary.
 //!
 //! `cargo run --release -p lime-core --example live_bench [-- path/to/lime.dict]`
 
@@ -6,7 +6,10 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use lime_core::{Converter, Dictionary};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use lime_core::{Converter, Dictionary, Key, Learning, NoLearning, Session};
 
 const READING: &str = "きのうともだちとえきまえのかふぇでこーひーをのみながらこんどのりょこうのけいかくについてはなしあいました";
 const SENTENCES: [&str; 5] = [
@@ -87,6 +90,70 @@ fn report_live(dict: &Dictionary) {
     }
 }
 
+const ROMAJI: &str =
+    "kinoutomodachitoekimaenokafedekohiiwonominagarakondonoryokounokeikakunitsuitehanashiaimashita";
+
+/// A few dozen learned choices, as a user would have after some weeks.
+struct SampleLearning(HashMap<String, String>);
+
+impl Learning for SampleLearning {
+    fn lookup(&self, reading: &str) -> Option<String> {
+        self.0.get(reading).cloned()
+    }
+    fn record(&self, _: &str, _: &str) {}
+    fn forget(&self, _: &str, _: &str) {}
+}
+
+fn sample_learning() -> SampleLearning {
+    let pairs = [
+        ("きしゃ", "貴社"),
+        ("こんど", "今度"),
+        ("けいかく", "計画"),
+        ("ともだち", "友達"),
+        ("らいむ", "LIME"),
+    ];
+    SampleLearning(
+        pairs
+            .iter()
+            .map(|(r, s)| (r.to_string(), s.to_string()))
+            .collect(),
+    )
+}
+
+fn session_round(session: &mut Session) -> Vec<Duration> {
+    let times = ROMAJI
+        .chars()
+        .map(|c| {
+            let start = Instant::now();
+            std::hint::black_box(session.handle(Key::Char(c)));
+            std::hint::black_box(session.view());
+            start.elapsed()
+        })
+        .collect();
+    session.reset();
+    times
+}
+
+fn report_session(dict: &Arc<Dictionary>, label: &str, learning: Arc<dyn Learning>) {
+    let mut session = Session::new(dict.clone(), learning);
+    for _ in 0..WARMUP_ROUNDS {
+        session_round(&mut session);
+    }
+    let mut all: Vec<Duration> = (0..MEASURED_ROUNDS * 4)
+        .flat_map(|_| session_round(&mut session))
+        .collect();
+    all.sort();
+    println!(
+        "Session::handle + view, {label} ({} samples, up to {} chars): p50 {:.3} ms  p90 {:.3} ms  p99 {:.3} ms  max {:.3} ms",
+        all.len(),
+        ROMAJI.len(),
+        ms(percentile(&all, 0.50)),
+        ms(percentile(&all, 0.90)),
+        ms(percentile(&all, 0.99)),
+        ms(all[all.len() - 1]),
+    );
+}
+
 fn report_sentences(dict: &Dictionary) {
     let converter = Converter::new(dict);
     for kana in SENTENCES {
@@ -115,6 +182,9 @@ fn main() -> ExitCode {
         }
     };
     report_live(&dict);
+    let dict = Arc::new(dict);
+    report_session(&dict, "no learning", Arc::new(NoLearning));
+    report_session(&dict, "learned choices", Arc::new(sample_learning()));
     report_sentences(&dict);
     ExitCode::SUCCESS
 }

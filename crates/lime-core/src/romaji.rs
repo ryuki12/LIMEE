@@ -149,6 +149,12 @@ impl RomajiConverter {
         self.kana.is_empty() && self.pending.is_empty()
     }
 
+    /// Appends `c` as typed (digits, capitals), settling pending letters first.
+    pub fn push_literal(&mut self, c: char) {
+        self.finish();
+        self.kana.push(c);
+    }
+
     /// Settles the pending letters: a trailing `n`/`nn` becomes ん, others stay literal.
     pub fn finish(&mut self) {
         let pending = self.pending();

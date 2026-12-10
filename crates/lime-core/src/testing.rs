@@ -1,6 +1,6 @@
 //! Tiny in-memory dictionaries for unit tests.
 
-use crate::dict::{build, ConnectionMatrix, Dictionary, WordEntry};
+use crate::dict::{ConnectionMatrix, Dictionary, WordEntry, build};
 
 /// `(reading, surface, left_id, right_id, cost)`
 pub type Word = (&'static str, &'static str, u16, u16, i16);
@@ -27,4 +27,28 @@ pub fn bytes(words: &[Word], size: usize, links: &[Link], unknown_pos: u16) -> V
 
 pub fn dict(words: &[Word], size: usize, links: &[Link], unknown_pos: u16) -> Dictionary {
     Dictionary::from_bytes(bytes(words, size, links, unknown_pos)).expect("test dictionary opens")
+}
+
+/// Learning kept in memory, for tests that need `record` to be observable.
+#[derive(Default)]
+pub struct MemoryLearning(std::sync::Mutex<std::collections::HashMap<String, String>>);
+
+impl crate::Learning for MemoryLearning {
+    fn lookup(&self, reading: &str) -> Option<String> {
+        self.0.lock().unwrap().get(reading).cloned()
+    }
+
+    fn record(&self, reading: &str, surface: &str) {
+        self.0
+            .lock()
+            .unwrap()
+            .insert(reading.into(), surface.into());
+    }
+
+    fn forget(&self, reading: &str, surface: &str) {
+        let mut map = self.0.lock().unwrap();
+        if map.get(reading).is_some_and(|s| s == surface) {
+            map.remove(reading);
+        }
+    }
 }

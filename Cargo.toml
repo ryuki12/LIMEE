@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/lime-core",
+    "crates/lime-learning",
     "crates/lime-demo",
     "crates/lime-tsf",
     "crates/lime-protocol",

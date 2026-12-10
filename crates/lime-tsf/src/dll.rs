@@ -10,8 +10,9 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::System::Com::IClassFactory;
 use windows::Win32::System::LibraryLoader::DisableThreadLibraryCalls;
-use windows::Win32::System::SystemServices::DLL_PROCESS_ATTACH;
+use windows::Win32::System::SystemServices::{DLL_PROCESS_ATTACH, DLL_PROCESS_DETACH};
 
+use crate::candidate_window::unregister_class;
 use crate::factory::ClassFactory;
 use crate::guard::{guard, guard_hresult};
 use crate::guids::CLSID_LIME;
@@ -62,11 +63,16 @@ impl Drop for ObjectGuard {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn DllMain(hinst: HINSTANCE, reason: u32, _reserved: *mut c_void) -> BOOL {
+pub extern "system" fn DllMain(hinst: HINSTANCE, reason: u32, reserved: *mut c_void) -> BOOL {
     if reason == DLL_PROCESS_ATTACH {
         MODULE.store(hinst.0 as isize, Ordering::Release);
         // Best effort: thread notifications are of no use to this DLL.
         let _ = unsafe { DisableThreadLibraryCalls(HMODULE(hinst.0)) };
+    }
+    // A non-null `reserved` means the process is terminating, and Windows
+    // removes its window classes itself; only a real unload needs this.
+    if reason == DLL_PROCESS_DETACH && reserved.is_null() {
+        unregister_class();
     }
     TRUE
 }
