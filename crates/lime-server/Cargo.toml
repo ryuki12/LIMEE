@@ -1,0 +1,16 @@
+[package]
+name = "lime-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+karukan-engine = { git = "https://github.com/togatoga/karukan", rev = "9e98d966d2481d2aefe9910416ce78778462fca6", version = "0.1.0" }
+lime-protocol = { version = "0.1.0", path = "../lime-protocol" }
+num_cpus = "1.17.0"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["signal", "rt-multi-thread", "net", "io-util", "sync", "macros", "time"] }
+
+[dev-dependencies]
+lime-client = { path = "../lime-client" }
+tokenizers = "0.23"

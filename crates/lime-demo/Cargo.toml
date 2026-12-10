@@ -1,0 +1,10 @@
+[package]
+name = "lime-demo"
+description = "LIME: terminal demo of live conversion"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+lime-core = { path = "../lime-core" }
+crossterm = "0.29"

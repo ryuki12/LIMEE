@@ -1,0 +1,10 @@
+[package]
+name = "lime-core"
+description = "LIME: OS-independent live-conversion engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+memmap2 = "0.9.12"
+yada = "0.7.0"

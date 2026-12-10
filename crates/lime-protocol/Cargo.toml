@@ -1,0 +1,13 @@
+[package]
+name = "lime-protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+postcard = { version = "1.2.0", features = ["use-std"] }
+serde = { version = "1.0.230", features = ["derive"] }
+thiserror = "2.0.21"
+
+[target."cfg(windows)".dependencies]
+windows = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Threading"] }

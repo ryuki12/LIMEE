@@ -1,0 +1,14 @@
+[alias]
+xtask = "run --release -p xtask --"
+
+# llama.cpp's build (via karukan-engine) needs these on Windows. Neither overrides a value
+# already set in the environment.
+[env]
+# Without this, cmake-rs can pick a newer Visual Studio than the one installed.
+CMAKE_GENERATOR = "Visual Studio 17 2022"
+# Provided by `cargo xtask libclang`; Visual Studio does not ship libclang.dll.
+LIBCLANG_PATH = { value = ".tools/libclang", relative = true }
+# tokenizers -> esaxx-rs hardcodes the static CRT (/MT) while llama.cpp and Rust use the DLL
+# CRT (/MD); linking both fails with LNK2038. cc appends this after its own /MT, and cl takes
+# the last one.
+CXXFLAGS_x86_64_pc_windows_msvc = "-MD"

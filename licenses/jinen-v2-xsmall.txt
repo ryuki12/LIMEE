@@ -1,0 +1,25 @@
+jinen-v2-xsmall (GGUF, Q8_0) -- kana-kanji conversion model used by lime-server
+
+Source:    https://huggingface.co/togatogah/jinen-v2-xsmall.gguf
+Revision:  3910fd01bf4ba86eca89617f18db9b0c1c5b2283
+Files:     jinen-v2-xsmall-Q8_0.gguf, tokenizer.json (unmodified; fetched by `cargo xtask model`)
+Author:    Hitoshi Togasaki (togatogah)
+License:   Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+           https://creativecommons.org/licenses/by-sa/4.0/legalcode
+
+LIME does not modify the model files. If you modify them and distribute the result,
+CC BY-SA 4.0 requires you to release your modified files under the same license.
+The model is a separate data file loaded at runtime; it does not change the license
+of LIME's source code.
+
+Attribution notice required by the model's authors (from the model card at the
+revision above):
+
+  The training corpus includes bibliographic data of the National Diet Library (Japan),
+  processed by the author.
+
+  出典：国立国会図書館「全国書誌データ」（2026年7月9日に取得）および
+  国立国会図書館サーチの書誌データを加工して作成
+
+  加工および本モデルの作成は Hitoshi Togasaki によるものであり、
+  国立国会図書館が作成・提供・保証するものではありません。
