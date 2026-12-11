@@ -23,7 +23,7 @@ use crate::theme::system_uses_dark_theme;
 
 /// Cookie handed out for the one sink the language bar installs.
 const SINK_COOKIE: u32 = 1;
-const DESCRIPTION: &str = "LIME input mode";
+const DESCRIPTION: &str = "LIMEE input mode";
 
 pub fn glyph(mode: InputMode) -> &'static str {
     match mode {
@@ -34,8 +34,8 @@ pub fn glyph(mode: InputMode) -> &'static str {
 
 pub fn tooltip(mode: InputMode) -> &'static str {
     match mode {
-        InputMode::Japanese => "LIME: 日本語入力",
-        InputMode::Alphanumeric => "LIME: 英数入力",
+        InputMode::Japanese => "LIMEE: 日本語入力",
+        InputMode::Alphanumeric => "LIMEE: 英数入力",
     }
 }
 

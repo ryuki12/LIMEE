@@ -28,7 +28,7 @@ use crate::candidate_render::{PixelSize, Renderer};
 use crate::dll::module_handle;
 use crate::theme::apps_use_dark_theme;
 
-const CLASS_NAME: PCWSTR = w!("LIME.CandidateWindow");
+const CLASS_NAME: PCWSTR = w!("LIMEE.CandidateWindow");
 const DEFAULT_DPI: u32 = 96;
 /// `DWMWA_WINDOW_CORNER_PREFERENCE` takes a 4-byte enum.
 const CORNER_PREFERENCE_SIZE: u32 = 4;

@@ -30,10 +30,10 @@ const ACCENT_COLORREF: u32 = 0x00E3_6A2D;
 
 /// Every style with its GUID and the description shown in text-service settings.
 const ATTRIBUTES: [(SegmentStyle, GUID, &str); 4] = [
-    (SegmentStyle::Live, GUID_ATTR_LIVE, "LIME live conversion"),
-    (SegmentStyle::Focused, GUID_ATTR_FOCUSED, "LIME focused segment"),
-    (SegmentStyle::Converted, GUID_ATTR_CONVERTED, "LIME converted segment"),
-    (SegmentStyle::Pending, GUID_ATTR_PENDING, "LIME unconverted input"),
+    (SegmentStyle::Live, GUID_ATTR_LIVE, "LIMEE live conversion"),
+    (SegmentStyle::Focused, GUID_ATTR_FOCUSED, "LIMEE focused segment"),
+    (SegmentStyle::Converted, GUID_ATTR_CONVERTED, "LIMEE converted segment"),
+    (SegmentStyle::Pending, GUID_ATTR_PENDING, "LIMEE unconverted input"),
 ];
 
 pub fn guid_for(style: SegmentStyle) -> GUID {

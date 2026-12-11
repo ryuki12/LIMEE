@@ -130,7 +130,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut drawn = false;
     queue!(
         out,
-        Print("LIME ライブ変換デモ  Space: 候補  Enter: 確定  Tab: モード  Esc/Ctrl+C: 終了\r\n")
+        Print("LIMEE ライブ変換デモ  Space: 候補  Enter: 確定  Tab: モード  Esc/Ctrl+C: 終了\r\n")
     )?;
     out.flush()?;
     loop {

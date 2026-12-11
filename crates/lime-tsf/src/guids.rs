@@ -10,7 +10,7 @@ pub const CLSID_LIME: GUID = GUID::from_u128(0xa588d3b8_a2c5_4153_893a_f2515bda6
 pub const GUID_LIME_PROFILE: GUID = GUID::from_u128(0x2f89d8fc_0d93_4000_a36c_ee6785abbe39);
 
 /// Display name shown in the language bar and in Settings.
-pub const SERVICE_NAME: &str = "LIME";
+pub const SERVICE_NAME: &str = "LIMEE";
 
 /// Japanese (Japan).
 pub const LANGID_JAPANESE: u16 = 0x0411;
