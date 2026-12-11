@@ -95,9 +95,8 @@ fn function_key(vk: u32) -> Option<FunctionKey> {
     }
 }
 
-/// Keys that mean the same with or without Shift held. Shift+letter is left
-/// out on purpose: a capital letter is typed text, not romaji, so it goes to
-/// the application (ending any composition first).
+/// Keys that mean the same with or without Shift held. Shift+letter is not one
+/// of them: it is translated apart, as the capital that starts an alphabet run.
 fn plain_key(vk: u32) -> Option<Key> {
     if let Some(c) = char_for_key(vk) {
         return Some(Key::Char(c));
@@ -129,6 +128,7 @@ pub fn translate(vk: u32, mods: Modifiers) -> Option<Key> {
     match (mods.ctrl, mods.alt, mods.shift) {
         (false, false, false) => plain_key(vk),
         (false, false, true) => match vk {
+            VK_A..=VK_Z => char_for_key(vk).map(|c| Key::Char(c.to_ascii_uppercase())),
             VK_SPACE => Some(Key::ShiftSpace),
             VK_LEFT => Some(Key::ShiftLeft),
             VK_RIGHT => Some(Key::ShiftRight),
@@ -246,13 +246,20 @@ mod tests {
     }
 
     #[test]
-    fn shifted_letters_and_ctrl_alt_combinations_are_not_ours() {
-        assert_eq!(translate(0x41, SHIFT), None);
+    fn shifted_symbols_and_ctrl_alt_combinations_are_not_ours() {
         assert_eq!(translate(0x31, SHIFT), None);
         assert_eq!(translate(0x43, CTRL), None);
         assert_eq!(translate(0x58, ALT), None);
         assert_eq!(translate(VK_RETURN, ALT), None);
         assert_eq!(translate(VK_BACK, CTRL), None);
+    }
+
+    #[test]
+    fn shift_with_a_letter_is_the_capital_that_starts_an_alphabet_run() {
+        let ctrl_shift = Modifiers { shift: true, ctrl: true, alt: false };
+        assert_eq!(translate(0x41, SHIFT), Some(Key::Char('A')));
+        assert_eq!(translate(0x5A, SHIFT), Some(Key::Char('Z')));
+        assert_eq!(translate(0x47, ctrl_shift), None);
     }
 
     #[test]
@@ -304,6 +311,7 @@ mod tests {
         assert!(would_consume(Key::Char('k'), IDLE_JA));
         assert!(would_consume(Key::Char('-'), IDLE_JA));
         assert!(!would_consume(Key::Char('5'), IDLE_JA));
+        assert!(would_consume(Key::Char('G'), IDLE_JA));
         assert!(would_consume(Key::Space, IDLE_JA));
         for key in [Key::Henkan, Key::Muhenkan, Key::ToggleMode] {
             assert!(would_consume(key, IDLE_JA), "{key:?}");
@@ -316,6 +324,7 @@ mod tests {
     #[test]
     fn idle_alphanumeric_mode_only_eats_mode_keys() {
         assert!(!would_consume(Key::Char('k'), IDLE_EN));
+        assert!(!would_consume(Key::Char('G'), IDLE_EN));
         assert!(!would_consume(Key::Space, IDLE_EN));
         assert!(would_consume(Key::Henkan, IDLE_EN));
         assert!(would_consume(Key::Muhenkan, IDLE_EN));
@@ -333,7 +342,7 @@ mod tests {
     fn untranslated_keys_finalize_only_while_composing() {
         assert_eq!(route(0x09, NONE, TYPING), Route::FinalizeAndPass);
         assert_eq!(route(0x43, CTRL, TYPING), Route::FinalizeAndPass);
-        assert_eq!(route(0x41, SHIFT, TYPING), Route::FinalizeAndPass);
+        assert_eq!(route(0x31, SHIFT, TYPING), Route::FinalizeAndPass);
         assert_eq!(route(0x09, NONE, IDLE_JA), Route::Pass);
         assert_eq!(route(0x43, CTRL, IDLE_JA), Route::Pass);
     }
@@ -354,6 +363,10 @@ mod tests {
         assert!(!is_eaten(digit, IDLE_JA));
         let tab = route(0x09, NONE, TYPING);
         assert!(is_eaten(tab, TYPING));
+        let shifted = route(0x47, SHIFT, IDLE_JA);
+        assert!(is_eaten(shifted, IDLE_JA));
+        let shifted_alnum = route(0x47, SHIFT, IDLE_EN);
+        assert!(!is_eaten(shifted_alnum, IDLE_EN));
         let tab_idle = route(0x09, NONE, IDLE_JA);
         assert!(!is_eaten(tab_idle, IDLE_JA));
     }

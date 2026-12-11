@@ -22,3 +22,15 @@ impl Learning for NoLearning {
 
     fn forget(&self, _reading: &str, _surface: &str) {}
 }
+
+const RAW_KEY_PREFIX: &str = "raw:";
+
+/// The `reading` under which a choice is stored for exactly these keystrokes
+/// (`github` for typing g-i-t-h-u-b), as opposed to a kana reading.
+///
+/// A kana reading is made of kana and the digits and capitals typed between them,
+/// never a colon, so `raw:` cannot begin one and the two never collide. Stores
+/// need no support for this: it is an ordinary key.
+pub(crate) fn raw_input_key(raw: &str) -> String {
+    format!("{RAW_KEY_PREFIX}{raw}")
+}

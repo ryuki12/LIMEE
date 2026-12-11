@@ -2,6 +2,7 @@
 
 use crate::converter::Converter;
 
+use super::english;
 use super::kana;
 use super::{CandidateList, Ctx};
 
@@ -11,16 +12,24 @@ fn push_new(items: &mut Vec<String>, surface: String) {
     }
 }
 
-/// Learned surface, dictionary words for exactly this reading by cost, then the reading
-/// in hiragana and katakana. `current` is preselected, and added if no source offers it
+/// Learned surface, dictionary words for exactly this reading by cost, the typed letters
+/// (`raw`, when the segment came from romaji), then the reading in hiragana and katakana. `current` is preselected, and added if no source offers it
 /// (a segment the user stretched over several words).
-pub(super) fn build(ctx: &Ctx, reading: &str, current: &str) -> CandidateList {
+pub(super) fn build(
+    ctx: &Ctx,
+    reading: &str,
+    current: &str,
+    raw: Option<&str>,
+) -> CandidateList {
     let mut items = Vec::new();
     if let Some(learned) = ctx.learning.lookup(reading) {
         push_new(&mut items, learned);
     }
     for entry in ctx.dict.lookup(reading) {
         push_new(&mut items, entry.surface().to_string());
+    }
+    for form in raw.map(english::alphabet_forms).unwrap_or_default() {
+        push_new(&mut items, form);
     }
     push_new(&mut items, reading.to_string());
     push_new(&mut items, kana::to_katakana(reading));

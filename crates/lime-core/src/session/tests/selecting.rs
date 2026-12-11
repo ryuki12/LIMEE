@@ -11,7 +11,7 @@ fn space_opens_the_candidates_of_the_first_segment() {
             ("は", SegmentStyle::Converted),
         ]
     );
-    assert_eq!(candidates(&s), ["記者", "貴社", "汽車", "きしゃ", "キシャ"]);
+    assert_eq!(candidates(&s), ["記者", "貴社", "汽車", "kisha", "Kisha", "ｋｉｓｈａ", "きしゃ", "キシャ"]);
     assert_eq!(selected(&s), 0);
 }
 
@@ -39,8 +39,12 @@ fn space_down_and_henkan_choose_the_next_candidate_and_wrap() {
     s.handle(Key::Down);
     assert_eq!(preedit_text(&s), "汽車");
     s.handle(Key::Henkan);
-    assert_eq!(preedit_text(&s), "きしゃ");
+    assert_eq!(preedit_text(&s), "kisha");
     s.handle(Key::Space);
+    assert_eq!(preedit_text(&s), "Kisha");
+    for _ in 0..3 {
+        s.handle(Key::Space);
+    }
     assert_eq!(preedit_text(&s), "キシャ");
     s.handle(Key::Space);
     assert_eq!((selected(&s), preedit_text(&s).as_str()), (0, "記者"));
@@ -75,7 +79,7 @@ fn right_then_space_chooses_in_the_second_segment() {
             ("は", SegmentStyle::Focused)
         ]
     );
-    assert_eq!(candidates(&s), ["は", "歯", "葉", "ハ"]);
+    assert_eq!(candidates(&s), ["は", "歯", "葉", "ha", "Ha", "ｈａ", "ハ"]);
     s.handle(Key::Space);
     assert_eq!(preedit_text(&s), "今日歯");
 }
@@ -215,7 +219,7 @@ fn a_stretched_segment_lists_its_own_text_first() {
     let mut s = selecting("kyouha");
     s.handle(Key::ShiftRight);
     assert_eq!(texts(&s.view()), [("今日は", SegmentStyle::Focused)]);
-    assert_eq!(candidates(&s), ["今日は", "きょうは", "キョウハ"]);
+    assert_eq!(candidates(&s), ["今日は", "kyouha", "Kyouha", "ｋｙｏｕｈａ", "きょうは", "キョウハ"]);
     assert_eq!(selected(&s), 0);
 }
 

@@ -11,9 +11,11 @@ use crate::dict::Dictionary;
 use crate::learning::Learning;
 
 mod candidates;
+mod english;
 mod kana;
 mod live;
 mod selecting;
+mod typed;
 
 use live::Live;
 use selecting::Selecting;
@@ -178,7 +180,7 @@ impl State {
     fn into_commit(self, ctx: &Ctx) -> Option<String> {
         match self {
             State::Idle => None,
-            State::Live(live) => Some(live.commit_text(&ctx.converter())),
+            State::Live(live) => Some(live.commit_text(ctx)),
             State::Selecting(selecting) => Some(selecting.commit(ctx)),
         }
     }
@@ -195,7 +197,7 @@ fn idle_mode_key(mode: InputMode, key: Key) -> Option<InputMode> {
 
 fn idle_key(key: Key, ctx: &Ctx) -> Step {
     match key {
-        Key::Char(c) => Live::start_if_allowed(c, &ctx.converter()).map_or_else(
+        Key::Char(c) => Live::start_if_allowed(c, ctx).map_or_else(
             || Step::ignored(State::Idle),
             |live| Step::consumed(State::Live(live)),
         ),

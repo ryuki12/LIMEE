@@ -2,9 +2,12 @@
 //! segments around it.
 
 use crate::converter::Segment;
+use crate::learning::raw_input_key;
 
 use super::candidates;
+use super::english;
 use super::live::Live;
+use super::typed::Typed;
 use super::{CandidateList, Ctx, Key, PreeditSegment, Reaction, SegmentStyle, State, Step};
 
 /// Keys 1 to 9 choose within the page of this many items that holds the selection.
@@ -31,6 +34,8 @@ impl Chosen {
 pub(super) struct Selecting {
     /// The typing state Escape goes back to.
     live: Live,
+    /// The keystrokes behind the segments' readings.
+    typed: Typed,
     segments: Vec<Chosen>,
     focus: usize,
     pub(super) list: CandidateList,
@@ -42,21 +47,32 @@ enum Resize {
 }
 
 pub(super) fn open(live: Live, ctx: &Ctx) -> Step {
-    let segments = live
-        .segments(&ctx.converter())
-        .into_iter()
+    let settled = live.clone().settled(ctx);
+    let segments = settled
+        .converted()
+        .iter()
+        .cloned()
         .map(Chosen::from_converted)
         .collect();
-    let live = live.with_conversion();
-    let selecting = Selecting::focused_on(live, segments, 0, ctx);
+    let typed = settled.typed_runs().clone();
+    let selecting = Selecting::focused_on(live.with_conversion(), typed, segments, 0, ctx);
     Step::consumed(State::Selecting(selecting))
 }
 
 impl Selecting {
-    fn focused_on(live: Live, segments: Vec<Chosen>, focus: usize, ctx: &Ctx) -> Selecting {
-        let list = candidates::build(ctx, &segments[focus].reading, &segments[focus].surface);
+    fn focused_on(
+        live: Live,
+        typed: Typed,
+        segments: Vec<Chosen>,
+        focus: usize,
+        ctx: &Ctx,
+    ) -> Selecting {
+        let raw = raw_of(&typed, &segments, focus);
+        let focused = &segments[focus];
+        let list = candidates::build(ctx, &focused.reading, &focused.surface, raw.as_deref());
         Selecting {
             live,
+            typed,
             segments,
             focus,
             list,
@@ -64,7 +80,7 @@ impl Selecting {
     }
 
     fn refresh_list(self, ctx: &Ctx) -> Selecting {
-        Selecting::focused_on(self.live, self.segments, self.focus, ctx)
+        Selecting::focused_on(self.live, self.typed, self.segments, self.focus, ctx)
     }
 
     pub(super) fn preedit(&self) -> Vec<PreeditSegment> {
@@ -84,10 +100,23 @@ impl Selecting {
 
     /// The whole text, learning every choice the user made on the way.
     pub(super) fn commit(&self, ctx: &Ctx) -> String {
-        for chosen in self.segments.iter().filter(|c| c.picked) {
-            ctx.learning.record(&chosen.reading, &chosen.surface);
+        for (index, chosen) in self.segments.iter().enumerate().filter(|(_, c)| c.picked) {
+            ctx.learning
+                .record(&self.learning_key(index), &chosen.surface);
         }
         self.segments.iter().map(|c| c.surface.as_str()).collect()
+    }
+
+    /// Where a choice on segment `index` is stored: under its keystrokes when the text is
+    /// one of the typed-letter forms, else under its reading.
+    fn learning_key(&self, index: usize) -> String {
+        let chosen = &self.segments[index];
+        match raw_of(&self.typed, &self.segments, index) {
+            Some(raw) if english::alphabet_forms(&raw).contains(&chosen.surface) => {
+                raw_input_key(&raw)
+            }
+            _ => chosen.reading.clone(),
+        }
     }
 
     fn select(mut self, index: usize) -> Selecting {
@@ -127,12 +156,13 @@ impl Selecting {
         if target == self.focus {
             return self;
         }
-        Selecting::focused_on(self.live, self.segments, target, ctx)
+        Selecting::focused_on(self.live, self.typed, self.segments, target, ctx)
     }
 
     fn forget(mut self, ctx: &Ctx) -> Selecting {
+        let key = self.learning_key(self.focus);
         let chosen = &mut self.segments[self.focus];
-        ctx.learning.forget(&chosen.reading, &chosen.surface);
+        ctx.learning.forget(&key, &chosen.surface);
         chosen.picked = false;
         self.refresh_list(ctx)
     }
@@ -161,8 +191,17 @@ impl Selecting {
                 .into_iter()
                 .map(Chosen::from_converted),
         );
-        Selecting::focused_on(self.live, segments, self.focus, ctx)
+        Selecting::focused_on(self.live, self.typed, segments, self.focus, ctx)
     }
+}
+
+/// The keystrokes behind segment `index`; the readings tile the typed kana in order.
+fn raw_of(typed: &Typed, segments: &[Chosen], index: usize) -> Option<String> {
+    let start: usize = segments[..index]
+        .iter()
+        .map(|c| c.reading.chars().count())
+        .sum();
+    typed.raw_of_span(start, segments[index].reading.chars().count())
 }
 
 /// New focused reading and the text after it, or `None` when it cannot move that way.
@@ -202,7 +241,7 @@ pub(super) fn on_key(sel: Selecting, key: Key, ctx: &Ctx) -> Step {
 /// Commits everything and lets `c` begin the next composition, if it can.
 fn commit_then_type(sel: Selecting, c: char, ctx: &Ctx) -> Step {
     let text = sel.commit(ctx);
-    match Live::start_if_allowed(c, &ctx.converter()) {
+    match Live::start_if_allowed(c, ctx) {
         Some(live) => Step::commit(State::Live(live), text),
         None => Step {
             state: State::Idle,

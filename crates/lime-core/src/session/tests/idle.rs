@@ -14,7 +14,6 @@ fn digits_and_editing_keys_are_left_to_the_application() {
     let mut s = session();
     for key in [
         Key::Char('1'),
-        Key::Char('A'),
         Key::Enter,
         Key::Backspace,
         Key::Escape,
@@ -32,7 +31,7 @@ fn digits_and_editing_keys_are_left_to_the_application() {
 
 #[test]
 fn romaji_letters_start_a_composition() {
-    for c in ['k', '-', ',', '.'] {
+    for c in ['k', 'K', '-', ',', '.'] {
         let mut s = session();
         assert!(s.handle(Key::Char(c)).consumed, "{c:?}");
         assert!(!s.view().preedit.is_empty(), "{c:?}");
