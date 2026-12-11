@@ -18,12 +18,14 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # windows-2025 ships Visual Studio 2026 only; .cargo/config.toml names 2022 for local machines
+  # and does not force it, so this wins.
+  CMAKE_GENERATOR: Visual Studio 18 2026
   CARGO_INCREMENTAL: "0"
 
 jobs:
   test:
-    # Pinned: windows-latest can move to a newer Visual Studio, and .cargo/config.toml
-    # asks for "Visual Studio 17 2022".
+    # Pinned so the Visual Studio version, and CMAKE_GENERATOR above, change only on purpose.
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
