@@ -11,7 +11,19 @@ fn space_opens_the_candidates_of_the_first_segment() {
             ("は", SegmentStyle::Converted),
         ]
     );
-    assert_eq!(candidates(&s), ["記者", "貴社", "汽車", "kisha", "Kisha", "ｋｉｓｈａ", "きしゃ", "キシャ"]);
+    assert_eq!(
+        candidates(&s),
+        [
+            "記者",
+            "貴社",
+            "汽車",
+            "kisha",
+            "Kisha",
+            "ｋｉｓｈａ",
+            "きしゃ",
+            "キシャ"
+        ]
+    );
     assert_eq!(selected(&s), 0);
 }
 
@@ -219,7 +231,17 @@ fn a_stretched_segment_lists_its_own_text_first() {
     let mut s = selecting("kyouha");
     s.handle(Key::ShiftRight);
     assert_eq!(texts(&s.view()), [("今日は", SegmentStyle::Focused)]);
-    assert_eq!(candidates(&s), ["今日は", "kyouha", "Kyouha", "ｋｙｏｕｈａ", "きょうは", "キョウハ"]);
+    assert_eq!(
+        candidates(&s),
+        [
+            "今日は",
+            "kyouha",
+            "Kyouha",
+            "ｋｙｏｕｈａ",
+            "きょうは",
+            "キョウハ"
+        ]
+    );
     assert_eq!(selected(&s), 0);
 }
 

@@ -30,7 +30,19 @@ fn a_learned_choice_comes_first_the_next_time() {
     type_str(&mut s, "kisha");
     assert_eq!(preedit_text(&s), "貴社");
     s.handle(Key::Space);
-    assert_eq!(candidates(&s), ["貴社", "記者", "汽車", "kisha", "Kisha", "ｋｉｓｈａ", "きしゃ", "キシャ"]);
+    assert_eq!(
+        candidates(&s),
+        [
+            "貴社",
+            "記者",
+            "汽車",
+            "kisha",
+            "Kisha",
+            "ｋｉｓｈａ",
+            "きしゃ",
+            "キシャ"
+        ]
+    );
     assert_eq!(selected(&s), 0);
     assert_eq!(learning.lookup("きしゃ").as_deref(), Some("貴社"));
 }
@@ -119,7 +131,19 @@ fn ctrl_delete_forgets_the_selected_candidate_and_refreshes_the_list() {
     assert_eq!(candidates(&s)[0], "貴社");
     assert!(s.handle(Key::CtrlDelete).consumed);
     assert_eq!(learning.lookup("きしゃ"), None);
-    assert_eq!(candidates(&s), ["記者", "貴社", "汽車", "kisha", "Kisha", "ｋｉｓｈａ", "きしゃ", "キシャ"]);
+    assert_eq!(
+        candidates(&s),
+        [
+            "記者",
+            "貴社",
+            "汽車",
+            "kisha",
+            "Kisha",
+            "ｋｉｓｈａ",
+            "きしゃ",
+            "キシャ"
+        ]
+    );
     assert_eq!(preedit_text(&s), "貴社", "the shown surface stays selected");
     assert_eq!(selected(&s), 1);
 }

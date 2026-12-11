@@ -8,8 +8,8 @@ use std::ops::Range;
 use yada::builder::DoubleArrayBuilder;
 
 use super::format::{
-    align_up, encode_header, Layout, ENTRIES, ENTRY_SIZE, HEADER_SIZE, MATRIX, RANGES, STRINGS,
-    TRIE,
+    ENTRIES, ENTRY_SIZE, HEADER_SIZE, Layout, MATRIX, RANGES, STRINGS, TRIE, align_up,
+    encode_header,
 };
 
 /// One dictionary word as it appears in the source data.

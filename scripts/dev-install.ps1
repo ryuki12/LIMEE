@@ -17,6 +17,12 @@ if (-not $isAdmin) {
     exit $proc.ExitCode
 }
 
+# Old copies are renamed aside instead of overwritten because running apps keep
+# the DLL and dict loaded; Windows allows renaming them but not overwriting.
+# Leftovers still in use fail to delete here and are removed on a later run.
+Get-ChildItem -Path (Join-Path $InstallDir '*') -Include '*.old-*' -File -ErrorAction SilentlyContinue |
+    Remove-Item -Force -ErrorAction SilentlyContinue
+
 foreach ($file in @($Dll, $Dict)) {
     if (-not (Test-Path $file)) {
         Write-Error "Not found: $file. Build it first (see README)."
@@ -24,8 +30,22 @@ foreach ($file in @($Dll, $Dict)) {
 }
 
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+$stamp = Get-Date -Format 'yyyyMMddHHmmss'
 try {
-    Copy-Item $Dll, $Dict -Destination $InstallDir -Force
+    foreach ($source in @($Dll, $Dict)) {
+        $name = Split-Path -Leaf $source
+        $installed = Join-Path $InstallDir $name
+        if (Test-Path $installed) {
+            $sourceHash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
+            $installedHash = (Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash
+            if ($sourceHash -eq $installedHash) {
+                Write-Host "$name is unchanged; skipping copy."
+                continue
+            }
+            Rename-Item -LiteralPath $installed -NewName "$name.old-$stamp"
+        }
+        Copy-Item -LiteralPath $source -Destination $installed -Force
+    }
 } catch {
     Write-Error "Copy failed. If LIMEE is already installed, run scripts\dev-uninstall.ps1, sign out, then retry. $_"
 }
@@ -37,4 +57,5 @@ if ($reg.ExitCode -ne 0) {
 }
 
 Write-Host "LIMEE installed to $InstallDir and registered."
+Write-Host 'Apps already open keep the old version until they are restarted.'
 Read-Host 'Press Enter to close'

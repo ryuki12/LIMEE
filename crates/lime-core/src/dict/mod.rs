@@ -13,10 +13,10 @@ use std::path::Path;
 
 use memmap2::Mmap;
 
-pub use build::{build, BuildError, ConnectionMatrix, WordEntry};
+pub use build::{BuildError, ConnectionMatrix, WordEntry, build};
 use format::{
-    decode_header, read_u16, read_u32, Layout, ENTRIES, ENTRY_SIZE, HEADER_SIZE, MATRIX,
-    MATRIX_CELL_SIZE, RANGES, RANGE_SIZE, STRINGS, TRIE,
+    ENTRIES, ENTRY_SIZE, HEADER_SIZE, Layout, MATRIX, MATRIX_CELL_SIZE, RANGE_SIZE, RANGES,
+    STRINGS, TRIE, decode_header, read_u16, read_u32,
 };
 
 /// Returned for out-of-range POS ids so a corrupt entry can never be the cheap choice.
@@ -195,7 +195,10 @@ impl Dictionary {
     }
 
     /// Words whose reading is exactly `reading`, cheapest first.
-    pub fn lookup<'a>(&'a self, reading: &str) -> impl Iterator<Item = EntryView<'a>> + 'a + use<'a> {
+    pub fn lookup<'a>(
+        &'a self,
+        reading: &str,
+    ) -> impl Iterator<Item = EntryView<'a>> + 'a + use<'a> {
         let found = trie::exact_match(self.section(TRIE), reading.as_bytes());
         let len = reading.len();
         found

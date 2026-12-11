@@ -9,11 +9,7 @@ pub(super) fn alphabet_forms(raw: &str) -> Vec<String> {
         .next()
         .map(|first| first.to_ascii_uppercase().to_string() + chars.as_str())
         .unwrap_or_default();
-    vec![
-        raw.to_string(),
-        capitalized,
-        kana::to_full_width_ascii(raw),
-    ]
+    vec![raw.to_string(), capitalized, kana::to_full_width_ascii(raw)]
 }
 
 #[cfg(test)]
@@ -22,6 +18,9 @@ mod tests {
 
     #[test]
     fn forms_are_as_typed_capitalized_and_full_width() {
-        assert_eq!(alphabet_forms("github"), ["github", "Github", "ｇｉｔｈｕｂ"]);
+        assert_eq!(
+            alphabet_forms("github"),
+            ["github", "Github", "ｇｉｔｈｕｂ"]
+        );
     }
 }

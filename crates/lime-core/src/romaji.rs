@@ -1,61 +1,25 @@
 //! Incremental romaji to hiragana conversion.
 
+use std::borrow::Cow;
+
+use crate::romaji_table::TABLE;
+
 const VOWELS: &str = "aiueo";
 /// Consonants that become 促音 (っ) when doubled. `n` is excluded on purpose.
 const DOUBLEABLE: &str = "bcdfghjkmpqrstvwz";
 const SOKUON: &str = "っ";
 const HATSUON: &str = "ん";
 
-#[rustfmt::skip]
-const TABLE: &[(&str, &str)] = &[
-    ("a", "あ"), ("i", "い"), ("u", "う"), ("e", "え"), ("o", "お"),
-    ("xa", "ぁ"), ("xi", "ぃ"), ("xu", "ぅ"), ("xe", "ぇ"), ("xo", "ぉ"),
-    ("la", "ぁ"), ("li", "ぃ"), ("lu", "ぅ"), ("le", "ぇ"), ("lo", "ぉ"),
-    ("ka", "か"), ("ki", "き"), ("ku", "く"), ("ke", "け"), ("ko", "こ"),
-    ("kya", "きゃ"), ("kyu", "きゅ"), ("kyo", "きょ"),
-    ("ga", "が"), ("gi", "ぎ"), ("gu", "ぐ"), ("ge", "げ"), ("go", "ご"),
-    ("gya", "ぎゃ"), ("gyu", "ぎゅ"), ("gyo", "ぎょ"),
-    ("sa", "さ"), ("si", "し"), ("shi", "し"), ("su", "す"), ("se", "せ"), ("so", "そ"),
-    ("sha", "しゃ"), ("shu", "しゅ"), ("she", "しぇ"), ("sho", "しょ"),
-    ("sya", "しゃ"), ("syu", "しゅ"), ("sye", "しぇ"), ("syo", "しょ"),
-    ("za", "ざ"), ("zi", "じ"), ("ji", "じ"), ("zu", "ず"), ("ze", "ぜ"), ("zo", "ぞ"),
-    ("ja", "じゃ"), ("ju", "じゅ"), ("je", "じぇ"), ("jo", "じょ"),
-    ("zya", "じゃ"), ("zyu", "じゅ"), ("zyo", "じょ"),
-    ("jya", "じゃ"), ("jyu", "じゅ"), ("jyo", "じょ"),
-    ("ta", "た"), ("ti", "ち"), ("chi", "ち"), ("tu", "つ"), ("tsu", "つ"), ("te", "て"), ("to", "と"),
-    ("cha", "ちゃ"), ("chu", "ちゅ"), ("che", "ちぇ"), ("cho", "ちょ"),
-    ("tya", "ちゃ"), ("tyu", "ちゅ"), ("tyo", "ちょ"),
-    ("cya", "ちゃ"), ("cyu", "ちゅ"), ("cyo", "ちょ"),
-    ("thi", "てぃ"), ("dhi", "でぃ"),
-    ("da", "だ"), ("di", "ぢ"), ("du", "づ"), ("de", "で"), ("do", "ど"),
-    ("dya", "ぢゃ"), ("dyu", "ぢゅ"), ("dyo", "ぢょ"),
-    ("na", "な"), ("ni", "に"), ("nu", "ぬ"), ("ne", "ね"), ("no", "の"),
-    ("nya", "にゃ"), ("nyu", "にゅ"), ("nyo", "にょ"),
-    ("ha", "は"), ("hi", "ひ"), ("hu", "ふ"), ("fu", "ふ"), ("he", "へ"), ("ho", "ほ"),
-    ("hya", "ひゃ"), ("hyu", "ひゅ"), ("hyo", "ひょ"),
-    ("fa", "ふぁ"), ("fi", "ふぃ"), ("fe", "ふぇ"), ("fo", "ふぉ"),
-    ("ba", "ば"), ("bi", "び"), ("bu", "ぶ"), ("be", "べ"), ("bo", "ぼ"),
-    ("bya", "びゃ"), ("byu", "びゅ"), ("byo", "びょ"),
-    ("pa", "ぱ"), ("pi", "ぴ"), ("pu", "ぷ"), ("pe", "ぺ"), ("po", "ぽ"),
-    ("pya", "ぴゃ"), ("pyu", "ぴゅ"), ("pyo", "ぴょ"),
-    ("ma", "ま"), ("mi", "み"), ("mu", "む"), ("me", "め"), ("mo", "も"),
-    ("mya", "みゃ"), ("myu", "みゅ"), ("myo", "みょ"),
-    ("ya", "や"), ("yu", "ゆ"), ("yo", "よ"),
-    ("xya", "ゃ"), ("xyu", "ゅ"), ("xyo", "ょ"), ("lya", "ゃ"), ("lyu", "ゅ"), ("lyo", "ょ"),
-    ("xtu", "っ"), ("xtsu", "っ"), ("ltu", "っ"), ("ltsu", "っ"),
-    ("ra", "ら"), ("ri", "り"), ("ru", "る"), ("re", "れ"), ("ro", "ろ"),
-    ("rya", "りゃ"), ("ryu", "りゅ"), ("ryo", "りょ"),
-    ("wa", "わ"), ("wi", "うぃ"), ("we", "うぇ"), ("wo", "を"), ("xwa", "ゎ"), ("lwa", "ゎ"),
-    ("-", "ー"), (",", "、"), (".", "。"),
-];
-
 struct Step {
-    kana: &'static str,
+    kana: Cow<'static, str>,
     consumed: usize,
 }
 
 fn step(kana: &'static str, consumed: usize) -> Option<Step> {
-    Some(Step { kana, consumed })
+    Some(Step {
+        kana: Cow::Borrowed(kana),
+        consumed,
+    })
 }
 
 fn is_vowel_or_y(c: char) -> bool {
@@ -74,14 +38,9 @@ fn is_proper_prefix(romaji: &str) -> bool {
 
 /// Decides how a leading `n` resolves. `p[1]` is known to be a non-vowel.
 fn n_step(p: &[char]) -> Option<Step> {
+    // "nn" is ん at once, as in Microsoft IME: "nnn" is how ん+に is typed.
     match p[1] {
-        '\'' => step(HATSUON, 2),
-        'n' => match p.get(2) {
-            // "nn" is held back: "konnichiha" needs the second n for "ni".
-            None => None,
-            Some(&c) if is_vowel_or_y(c) => step(HATSUON, 1),
-            Some(_) => step(HATSUON, 2),
-        },
+        '\'' | 'n' => step(HATSUON, 2),
         _ => step(HATSUON, 1),
     }
 }
@@ -104,8 +63,11 @@ fn next_step(p: &[char]) -> Option<Step> {
     if is_proper_prefix(&text) {
         return None;
     }
-    // Unmatchable leading letter: drop it so later input is not blocked.
-    step(if first == 'n' { HATSUON } else { "" }, 1)
+    // Unmatchable leading letter stays visible as typed; dropping it hides input.
+    Some(Step {
+        kana: Cow::Owned(first.to_string()),
+        consumed: 1,
+    })
 }
 
 #[derive(Debug, Clone, Default)]
@@ -126,7 +88,7 @@ impl RomajiConverter {
         }
         self.pending.push(c);
         while let Some(s) = next_step(&self.pending) {
-            self.kana.push_str(s.kana);
+            self.kana.push_str(&s.kana);
             self.pending.drain(..s.consumed);
         }
         true
@@ -159,7 +121,7 @@ impl RomajiConverter {
     pub fn finish(&mut self) {
         let pending = self.pending();
         match pending.as_str() {
-            "n" | "nn" => self.kana.push_str(HATSUON),
+            "n" => self.kana.push_str(HATSUON),
             other => self.kana.push_str(other),
         }
         self.pending.clear();
@@ -238,8 +200,8 @@ mod tests {
     #[test]
     fn n_before_vowel_stays_a_na_row_kana() {
         assert_eq!(typed_kana("kana"), "かな");
-        assert_eq!(typed_kana("konnichiha"), "こんにちは");
-        assert_eq!(typed_kana("onna"), "おんな");
+        assert_eq!(typed_kana("konnnichiha"), "こんにちは");
+        assert_eq!(typed_kana("onnna"), "おんな");
     }
 
     #[test]
@@ -276,8 +238,86 @@ mod tests {
     }
 
     #[test]
-    fn unmatchable_letters_are_dropped_without_blocking_input() {
-        assert_eq!(typed_kana("kba"), "ば");
+    fn unmatchable_letters_stay_visible_without_blocking_input() {
+        assert_eq!(typed_kana("kba"), "kば");
+        assert_eq!(typed_kana("kta"), "kた");
+        let r = type_all("kt");
+        assert_eq!((r.kana(), r.pending().as_str()), ("k", "t"));
+    }
+
+    #[test]
+    fn nn_becomes_hatsuon_at_once() {
+        let r = type_all("nn");
+        assert_eq!((r.kana(), r.pending().as_str()), ("ん", ""));
+        assert_eq!(typed_kana("nna"), "んあ");
+        assert_eq!(typed_kana("konnichiha"), "こんいちは");
+        let r = type_all("nnn");
+        assert_eq!((r.kana(), r.pending().as_str()), ("ん", "n"));
+        assert_eq!(typed_kana("n'"), "ん");
+        let r = type_all("nk");
+        assert_eq!((r.kana(), r.pending().as_str()), ("ん", "k"));
+        assert_eq!(typed_kana("na"), "な");
+        assert_eq!(typed_kana("nya"), "にゃ");
+    }
+
+    #[test]
+    fn ms_ime_extended_entries_convert() {
+        let cases = [
+            ("thu", "てゅ"),
+            ("tha", "てゃ"),
+            ("the", "てぇ"),
+            ("tho", "てょ"),
+            ("dhu", "でゅ"),
+            ("dha", "でゃ"),
+            ("dhe", "でぇ"),
+            ("dho", "でょ"),
+            ("twu", "とぅ"),
+            ("dwu", "どぅ"),
+            ("va", "ゔぁ"),
+            ("vi", "ゔぃ"),
+            ("vu", "ゔ"),
+            ("ve", "ゔぇ"),
+            ("vo", "ゔぉ"),
+            ("kwa", "くぁ"),
+            ("gwa", "ぐぁ"),
+            ("tsa", "つぁ"),
+            ("tsi", "つぃ"),
+            ("tse", "つぇ"),
+            ("tso", "つぉ"),
+            ("ye", "いぇ"),
+            ("wha", "うぁ"),
+            ("whi", "うぃ"),
+            ("whe", "うぇ"),
+            ("who", "うぉ"),
+            ("qa", "くぁ"),
+            ("qi", "くぃ"),
+            ("qe", "くぇ"),
+            ("qo", "くぉ"),
+            ("xka", "ヵ"),
+            ("xke", "ヶ"),
+            ("dya", "ぢゃ"),
+            ("dyi", "ぢぃ"),
+            ("dye", "ぢぇ"),
+            ("kyi", "きぃ"),
+            ("kye", "きぇ"),
+            ("tyi", "ちぃ"),
+            ("tye", "ちぇ"),
+            ("fya", "ふゃ"),
+            ("zyi", "じぃ"),
+            ("zye", "じぇ"),
+            ("jyi", "じぃ"),
+            ("jye", "じぇ"),
+            ("wyi", "ゐ"),
+            ("wye", "ゑ"),
+        ];
+        for (romaji, kana) in cases {
+            assert_eq!(typed_kana(romaji), kana, "{romaji}");
+        }
+    }
+
+    #[test]
+    fn github_keeps_every_letter() {
+        assert_eq!(typed_kana("github"), "ぎてゅb");
     }
 
     #[test]

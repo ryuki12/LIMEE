@@ -188,3 +188,19 @@ fn space_after_a_forced_script_opens_candidates_for_the_conversion() {
     assert_eq!(preedit_text(&s), "記者");
     assert!(s.view().candidates.is_some());
 }
+
+#[test]
+fn a_letter_that_starts_no_kana_stays_in_the_preedit() {
+    let mut s = session();
+    type_str(&mut s, "kta");
+    assert_eq!(preedit_text(&s), "kた");
+}
+
+#[test]
+fn nn_shows_hatsuon_immediately_and_nna_continues_with_a_vowel() {
+    let mut s = session();
+    type_str(&mut s, "nn");
+    assert_eq!(texts(&s.view()), [("ん", SegmentStyle::Live)]);
+    type_str(&mut s, "a");
+    assert_eq!(preedit_text(&s), "んあ");
+}

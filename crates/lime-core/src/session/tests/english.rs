@@ -9,7 +9,10 @@ fn shared() -> (Arc<MemoryLearning>, Session) {
 fn type_run(s: &mut Session, text: &str) {
     let mut chars = text.chars();
     let first = chars.next().expect("run is not empty");
-    assert!(s.handle(Key::Char(first)).consumed, "{first:?} not consumed");
+    assert!(
+        s.handle(Key::Char(first)).consumed,
+        "{first:?} not consumed"
+    );
     type_str(s, chars.as_str());
 }
 
@@ -107,7 +110,16 @@ fn the_candidate_list_offers_what_was_typed_after_the_dictionary_words() {
     let mut s = selecting("kisha");
     assert_eq!(
         candidates(&s),
-        ["記者", "貴社", "汽車", "kisha", "Kisha", "ｋｉｓｈａ", "きしゃ", "キシャ"]
+        [
+            "記者",
+            "貴社",
+            "汽車",
+            "kisha",
+            "Kisha",
+            "ｋｉｓｈａ",
+            "きしゃ",
+            "キシャ"
+        ]
     );
     s.handle(Key::Char('5'));
     assert_eq!(preedit_text(&s), "Kisha");

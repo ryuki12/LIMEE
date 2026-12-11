@@ -4,7 +4,7 @@
 //! units, which is not acceptable for a file we only validated at the header
 //! level. This walk uses checked reads and simply stops on malformed data.
 
-use yada::unit::{Unit, UNIT_SIZE};
+use yada::unit::{UNIT_SIZE, Unit};
 
 fn unit_at(trie: &[u8], index: usize) -> Option<Unit> {
     let at = index.checked_mul(UNIT_SIZE)?;
