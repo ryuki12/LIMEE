@@ -70,7 +70,8 @@ pub enum Route {
 }
 
 fn is_modifier_key(vk: u32) -> bool {
-    matches!(vk, VK_SHIFT | VK_CONTROL | VK_MENU | VK_CAPITAL) || (VK_LSHIFT..=VK_RMENU).contains(&vk)
+    matches!(vk, VK_SHIFT | VK_CONTROL | VK_MENU | VK_CAPITAL)
+        || (VK_LSHIFT..=VK_RMENU).contains(&vk)
 }
 
 fn char_for_key(vk: u32) -> Option<char> {
@@ -184,13 +185,38 @@ mod tests {
 
     use super::*;
 
-    const NONE: Modifiers = Modifiers { shift: false, ctrl: false, alt: false };
-    const SHIFT: Modifiers = Modifiers { shift: true, ctrl: false, alt: false };
-    const CTRL: Modifiers = Modifiers { shift: false, ctrl: true, alt: false };
-    const ALT: Modifiers = Modifiers { shift: false, ctrl: false, alt: true };
-    const IDLE_JA: KeyContext = KeyContext { mode: InputMode::Japanese, composing: false };
-    const IDLE_EN: KeyContext = KeyContext { mode: InputMode::Alphanumeric, composing: false };
-    const TYPING: KeyContext = KeyContext { mode: InputMode::Japanese, composing: true };
+    const NONE: Modifiers = Modifiers {
+        shift: false,
+        ctrl: false,
+        alt: false,
+    };
+    const SHIFT: Modifiers = Modifiers {
+        shift: true,
+        ctrl: false,
+        alt: false,
+    };
+    const CTRL: Modifiers = Modifiers {
+        shift: false,
+        ctrl: true,
+        alt: false,
+    };
+    const ALT: Modifiers = Modifiers {
+        shift: false,
+        ctrl: false,
+        alt: true,
+    };
+    const IDLE_JA: KeyContext = KeyContext {
+        mode: InputMode::Japanese,
+        composing: false,
+    };
+    const IDLE_EN: KeyContext = KeyContext {
+        mode: InputMode::Alphanumeric,
+        composing: false,
+    };
+    const TYPING: KeyContext = KeyContext {
+        mode: InputMode::Japanese,
+        composing: true,
+    };
 
     #[test]
     fn virtual_key_constants_match_microsoft_metadata() {
@@ -256,7 +282,11 @@ mod tests {
 
     #[test]
     fn shift_with_a_letter_is_the_capital_that_starts_an_alphabet_run() {
-        let ctrl_shift = Modifiers { shift: true, ctrl: true, alt: false };
+        let ctrl_shift = Modifiers {
+            shift: true,
+            ctrl: true,
+            alt: false,
+        };
         assert_eq!(translate(0x41, SHIFT), Some(Key::Char('A')));
         assert_eq!(translate(0x5A, SHIFT), Some(Key::Char('Z')));
         assert_eq!(translate(0x47, ctrl_shift), None);
@@ -282,11 +312,26 @@ mod tests {
     fn henkan_muhenkan_and_function_keys_are_translated() {
         assert_eq!(translate(VK_CONVERT, NONE), Some(Key::Henkan));
         assert_eq!(translate(VK_NONCONVERT, NONE), Some(Key::Muhenkan));
-        assert_eq!(translate(VK_F6, NONE), Some(Key::Function(FunctionKey::Hiragana)));
-        assert_eq!(translate(VK_F7, NONE), Some(Key::Function(FunctionKey::FullKatakana)));
-        assert_eq!(translate(VK_F8, NONE), Some(Key::Function(FunctionKey::HalfKatakana)));
-        assert_eq!(translate(VK_F9, NONE), Some(Key::Function(FunctionKey::FullAlphanumeric)));
-        assert_eq!(translate(VK_F10, NONE), Some(Key::Function(FunctionKey::HalfAlphanumeric)));
+        assert_eq!(
+            translate(VK_F6, NONE),
+            Some(Key::Function(FunctionKey::Hiragana))
+        );
+        assert_eq!(
+            translate(VK_F7, NONE),
+            Some(Key::Function(FunctionKey::FullKatakana))
+        );
+        assert_eq!(
+            translate(VK_F8, NONE),
+            Some(Key::Function(FunctionKey::HalfKatakana))
+        );
+        assert_eq!(
+            translate(VK_F9, NONE),
+            Some(Key::Function(FunctionKey::FullAlphanumeric))
+        );
+        assert_eq!(
+            translate(VK_F10, NONE),
+            Some(Key::Function(FunctionKey::HalfAlphanumeric))
+        );
         assert_eq!(translate(0x74, NONE), None);
         assert_eq!(translate(0x7A, NONE), None);
     }
@@ -316,7 +361,14 @@ mod tests {
         for key in [Key::Henkan, Key::Muhenkan, Key::ToggleMode] {
             assert!(would_consume(key, IDLE_JA), "{key:?}");
         }
-        for key in [Key::Backspace, Key::Enter, Key::Escape, Key::Left, Key::Up, Key::ShiftSpace] {
+        for key in [
+            Key::Backspace,
+            Key::Enter,
+            Key::Escape,
+            Key::Left,
+            Key::Up,
+            Key::ShiftSpace,
+        ] {
             assert!(!would_consume(key, IDLE_JA), "{key:?}");
         }
     }
@@ -333,7 +385,14 @@ mod tests {
 
     #[test]
     fn every_translated_key_is_eaten_while_composing() {
-        for key in [Key::Backspace, Key::Enter, Key::Escape, Key::Down, Key::CtrlDelete, Key::Char('5')] {
+        for key in [
+            Key::Backspace,
+            Key::Enter,
+            Key::Escape,
+            Key::Down,
+            Key::CtrlDelete,
+            Key::Char('5'),
+        ] {
             assert!(would_consume(key, TYPING), "{key:?}");
         }
     }

@@ -38,7 +38,10 @@ pub fn render_preedit(segments: &[PreeditSegment]) -> RenderedPreedit {
         rendered.text.extend(segment.text.encode_utf16());
         let end = rendered.text.len();
         if end > start {
-            rendered.spans.push(Span { range: start..end, style: segment.style });
+            rendered.spans.push(Span {
+                range: start..end,
+                style: segment.style,
+            });
         }
     }
     rendered
@@ -49,7 +52,10 @@ mod tests {
     use super::*;
 
     fn seg(text: &str, style: SegmentStyle) -> PreeditSegment {
-        PreeditSegment { text: text.to_string(), style }
+        PreeditSegment {
+            text: text.to_string(),
+            style,
+        }
     }
 
     #[test]
@@ -71,29 +77,51 @@ mod tests {
         assert_eq!(
             rendered.spans,
             vec![
-                Span { range: 0..3, style: SegmentStyle::Converted },
-                Span { range: 3..5, style: SegmentStyle::Focused },
-                Span { range: 5..7, style: SegmentStyle::Pending },
+                Span {
+                    range: 0..3,
+                    style: SegmentStyle::Converted
+                },
+                Span {
+                    range: 3..5,
+                    style: SegmentStyle::Focused
+                },
+                Span {
+                    range: 5..7,
+                    style: SegmentStyle::Pending
+                },
             ]
         );
     }
 
     #[test]
     fn characters_outside_the_bmp_count_as_two_units() {
-        let rendered = render_preedit(&[seg("𠮷野", SegmentStyle::Live), seg("家", SegmentStyle::Live)]);
+        let rendered = render_preedit(&[
+            seg("𠮷野", SegmentStyle::Live),
+            seg("家", SegmentStyle::Live),
+        ]);
         assert_eq!(rendered.spans[0].range, 0..3);
         assert_eq!(rendered.spans[1].range, 3..4);
     }
 
     #[test]
     fn empty_segments_produce_no_span() {
-        let rendered = render_preedit(&[seg("", SegmentStyle::Live), seg("あ", SegmentStyle::Live)]);
-        assert_eq!(rendered.spans, vec![Span { range: 0..1, style: SegmentStyle::Live }]);
+        let rendered =
+            render_preedit(&[seg("", SegmentStyle::Live), seg("あ", SegmentStyle::Live)]);
+        assert_eq!(
+            rendered.spans,
+            vec![Span {
+                range: 0..1,
+                style: SegmentStyle::Live
+            }]
+        );
     }
 
     #[test]
     fn anchor_is_the_focused_segment_or_everything() {
-        let focused = render_preedit(&[seg("あ", SegmentStyle::Converted), seg("いう", SegmentStyle::Focused)]);
+        let focused = render_preedit(&[
+            seg("あ", SegmentStyle::Converted),
+            seg("いう", SegmentStyle::Focused),
+        ]);
         assert_eq!(focused.anchor(), 1..3);
         let live = render_preedit(&[seg("あい", SegmentStyle::Live)]);
         assert_eq!(live.anchor(), 0..2);

@@ -33,7 +33,7 @@ pub fn shared_dictionary() -> Arc<Dictionary> {
 mod tests {
     use std::fs;
 
-    use lime_core::dict::{build, ConnectionMatrix, WordEntry};
+    use lime_core::dict::{ConnectionMatrix, WordEntry, build};
 
     use super::*;
 
@@ -68,8 +68,17 @@ mod tests {
 
     #[test]
     fn valid_file_is_opened() {
-        let entries = [WordEntry { reading: "あ", surface: "亜", left_id: 0, right_id: 0, cost: 0 }];
-        let matrix = ConnectionMatrix { size: 1, costs: vec![0] };
+        let entries = [WordEntry {
+            reading: "あ",
+            surface: "亜",
+            left_id: 0,
+            right_id: 0,
+            cost: 0,
+        }];
+        let matrix = ConnectionMatrix {
+            size: 1,
+            costs: vec![0],
+        };
         let dir = scratch_dir("valid");
         let path = dir.join(DICT_FILE_NAME);
         fs::write(&path, build(&entries, &matrix, 0).unwrap()).unwrap();

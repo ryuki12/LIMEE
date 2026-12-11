@@ -5,15 +5,15 @@
 use std::cell::{Cell, RefCell};
 
 use lime_core::InputMode;
-use windows::core::{implement, Error, Interface, Ref, Result, BSTR, GUID};
 use windows::Win32::Foundation::{E_INVALIDARG, E_POINTER, POINT, RECT};
 use windows::Win32::UI::TextServices::{
-    ITfLangBarItem, ITfLangBarItemButton, ITfLangBarItemButton_Impl, ITfLangBarItemMgr,
-    ITfLangBarItemSink, ITfLangBarItem_Impl, ITfMenu, ITfSource, ITfSource_Impl, TfLBIClick,
-    CLSID_TF_LangBarMgr, GUID_LBI_INPUTMODE, TF_LANGBARITEMINFO, TF_LBI_ICON, TF_LBI_STYLE_BTN_BUTTON,
-    TF_LBI_STYLE_SHOWNINTRAY, TF_LBI_TEXT, TF_LBI_TOOLTIP,
+    CLSID_TF_LangBarMgr, GUID_LBI_INPUTMODE, ITfLangBarItem, ITfLangBarItem_Impl,
+    ITfLangBarItemButton, ITfLangBarItemButton_Impl, ITfLangBarItemMgr, ITfLangBarItemSink,
+    ITfMenu, ITfSource, ITfSource_Impl, TF_LANGBARITEMINFO, TF_LBI_ICON, TF_LBI_STYLE_BTN_BUTTON,
+    TF_LBI_STYLE_SHOWNINTRAY, TF_LBI_TEXT, TF_LBI_TOOLTIP, TfLBIClick,
 };
 use windows::Win32::UI::WindowsAndMessaging::HICON;
+use windows::core::{BSTR, Error, GUID, Interface, Ref, Result, implement};
 
 use crate::dll::ObjectGuard;
 use crate::guids::CLSID_LIME;
@@ -58,7 +58,11 @@ pub struct InputModeItem {
 
 impl InputModeItem {
     pub fn new(mode: InputMode) -> Self {
-        Self { _guard: ObjectGuard::new(), mode: StaOnly(Cell::new(mode)), sink: StaOnly(RefCell::new(None)) }
+        Self {
+            _guard: ObjectGuard::new(),
+            mode: StaOnly(Cell::new(mode)),
+            sink: StaOnly(RefCell::new(None)),
+        }
     }
 
     /// Shows `mode`, telling the language bar only when it changed.

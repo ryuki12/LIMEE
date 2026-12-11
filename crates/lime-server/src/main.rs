@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::thread;
 
 use lime_server::{
-    find_model_dir, inference_threads, serve_with, KarukanRefiner, NeuralConverter, ServeError,
+    KarukanRefiner, NeuralConverter, ServeError, find_model_dir, inference_threads, serve_with,
 };
 
 const USAGE: &str = "usage: lime-server [--model-dir <dir>] [--pipe-name <name>]";

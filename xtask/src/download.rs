@@ -8,7 +8,7 @@ use std::path::Path;
 
 use sha2::{Digest, Sha256};
 
-use crate::mozc::{SourceFile, BASE_URL, COMMIT_SHA};
+use crate::mozc::{BASE_URL, COMMIT_SHA, SourceFile};
 
 pub type TaskResult<T> = Result<T, Box<dyn Error>>;
 

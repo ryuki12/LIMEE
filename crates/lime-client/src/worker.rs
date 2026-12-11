@@ -2,7 +2,7 @@ use std::io;
 use std::sync::mpsc::{Receiver, SyncSender};
 use std::time::{Duration, Instant};
 
-use lime_protocol::{read_frame, write_frame, ProtocolError, Request, Response, Segment};
+use lime_protocol::{ProtocolError, Request, Response, Segment, read_frame, write_frame};
 
 use crate::error::ClientError;
 use crate::pipe::PipeConnection;

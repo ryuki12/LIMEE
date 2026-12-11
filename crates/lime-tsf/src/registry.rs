@@ -5,25 +5,28 @@
 //! registration is cleaned up by `unregister_server`, which keeps going after
 //! an error so that as much as possible is removed.
 
-use windows::core::{Error, Result, GUID, HSTRING};
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, RPC_E_CHANGED_MODE};
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
+    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+    CoUninitialize,
 };
 use windows::Win32::System::LibraryLoader::GetModuleFileNameW;
 use windows::Win32::System::Registry::{
-    RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegSetValueExW, HKEY, HKEY_CLASSES_ROOT,
-    KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ,
+    HKEY, HKEY_CLASSES_ROOT, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey,
+    RegCreateKeyExW, RegDeleteTreeW, RegSetValueExW,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::HKL;
 use windows::Win32::UI::TextServices::{
-    CLSID_TF_CategoryMgr, CLSID_TF_InputProcessorProfiles, ITfCategoryMgr,
-    ITfInputProcessorProfileMgr, GUID_TFCAT_DISPLAYATTRIBUTEPROVIDER, GUID_TFCAT_TIPCAP_IMMERSIVESUPPORT,
-    GUID_TFCAT_TIPCAP_SYSTRAYSUPPORT, GUID_TFCAT_TIP_KEYBOARD,
+    CLSID_TF_CategoryMgr, CLSID_TF_InputProcessorProfiles, GUID_TFCAT_DISPLAYATTRIBUTEPROVIDER,
+    GUID_TFCAT_TIP_KEYBOARD, GUID_TFCAT_TIPCAP_IMMERSIVESUPPORT, GUID_TFCAT_TIPCAP_SYSTRAYSUPPORT,
+    ITfCategoryMgr, ITfInputProcessorProfileMgr,
 };
+use windows::core::{Error, GUID, HSTRING, Result};
 
 use crate::dll::module_handle;
-use crate::guids::{guid_to_registry_string, CLSID_LIME, GUID_LIME_PROFILE, LANGID_JAPANESE, SERVICE_NAME};
+use crate::guids::{
+    CLSID_LIME, GUID_LIME_PROFILE, LANGID_JAPANESE, SERVICE_NAME, guid_to_registry_string,
+};
 
 /// Keyboard TIP, plus the two capabilities Windows 8+ requires before it shows
 /// a TIP in Store apps and on the taskbar input indicator, and the display
@@ -122,7 +125,9 @@ pub(crate) fn module_path() -> Result<String> {
         return Err(Error::from_thread());
     }
     if len >= buffer.len() {
-        return Err(Error::from(windows::Win32::Foundation::ERROR_INSUFFICIENT_BUFFER));
+        return Err(Error::from(
+            windows::Win32::Foundation::ERROR_INSUFFICIENT_BUFFER,
+        ));
     }
     Ok(String::from_utf16_lossy(&buffer[..len]))
 }
@@ -130,7 +135,10 @@ pub(crate) fn module_path() -> Result<String> {
 fn write_com_registration(dll_path: &str) -> Result<()> {
     let clsid = RegKey::create(HKEY_CLASSES_ROOT, &clsid_key_path())?;
     clsid.set_string(None, SERVICE_NAME)?;
-    let server = RegKey::create(HKEY_CLASSES_ROOT, &format!("{}\\InprocServer32", clsid_key_path()))?;
+    let server = RegKey::create(
+        HKEY_CLASSES_ROOT,
+        &format!("{}\\InprocServer32", clsid_key_path()),
+    )?;
     server.set_string(None, dll_path)?;
     server.set_string(Some("ThreadingModel"), "Apartment")
 }
@@ -214,12 +222,18 @@ mod tests {
 
     #[test]
     fn clsid_key_path_is_under_clsid() {
-        assert_eq!(clsid_key_path(), "CLSID\\{A588D3B8-A2C5-4153-893A-F2515BDA6B79}");
+        assert_eq!(
+            clsid_key_path(),
+            "CLSID\\{A588D3B8-A2C5-4153-893A-F2515BDA6B79}"
+        );
     }
 
     #[test]
     fn reg_sz_is_utf16_le_with_terminator() {
-        assert_eq!(to_reg_sz_bytes("LIME"), [b'L', 0, b'I', 0, b'M', 0, b'E', 0, 0, 0]);
+        assert_eq!(
+            to_reg_sz_bytes("LIME"),
+            [b'L', 0, b'I', 0, b'M', 0, b'E', 0, 0, 0]
+        );
         assert_eq!(to_reg_sz_bytes(""), [0, 0]);
     }
 

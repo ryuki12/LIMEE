@@ -2,11 +2,11 @@
 
 use std::ffi::c_void;
 
-use windows::core::{implement, IUnknown, Interface, Ref, Result, BOOL, GUID};
 use windows::Win32::Foundation::{CLASS_E_NOAGGREGATION, E_POINTER};
 use windows::Win32::System::Com::{IClassFactory, IClassFactory_Impl};
+use windows::core::{BOOL, GUID, IUnknown, Interface, Ref, Result, implement};
 
-use crate::dll::{lock_server, ObjectGuard};
+use crate::dll::{ObjectGuard, lock_server};
 use crate::guard::guard;
 use crate::service::LimeTextService;
 
@@ -17,7 +17,9 @@ pub struct ClassFactory {
 
 impl ClassFactory {
     pub fn new() -> Self {
-        Self { _guard: ObjectGuard::new() }
+        Self {
+            _guard: ObjectGuard::new(),
+        }
     }
 }
 

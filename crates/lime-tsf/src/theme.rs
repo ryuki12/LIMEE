@@ -3,8 +3,8 @@
 
 use std::ffi::c_void;
 
+use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::core::w;
-use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
 
 const PERSONALIZE_KEY: windows::core::PCWSTR =
     w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");

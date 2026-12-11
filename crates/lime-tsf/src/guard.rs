@@ -5,10 +5,10 @@
 //! therefore runs its body through one of these helpers, which turn a panic
 //! into an error code (or "key not eaten") after running a recovery step.
 
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use windows::core::{Error, Result, BOOL, HRESULT};
 use windows::Win32::Foundation::E_FAIL;
+use windows::core::{BOOL, Error, HRESULT, Result};
 
 /// Runs `f`; on panic runs `recover` and returns `None`.
 fn catch<T>(recover: impl FnOnce(), f: impl FnOnce() -> Result<T>) -> Option<Result<T>> {
@@ -46,15 +46,20 @@ pub fn guard_hresult(f: impl FnOnce() -> Result<()>) -> HRESULT {
 mod tests {
     use std::cell::Cell;
 
-    use windows::core::Error;
     use windows::Win32::Foundation::{E_ABORT, E_FAIL, S_OK};
+    use windows::core::Error;
 
     use super::*;
 
     #[test]
     fn normal_result_passes_through() {
         assert_eq!(guard(|| Ok(7)).unwrap(), 7);
-        assert_eq!(guard::<()>(|| Err(Error::from(E_ABORT))).unwrap_err().code(), E_ABORT);
+        assert_eq!(
+            guard::<()>(|| Err(Error::from(E_ABORT)))
+                .unwrap_err()
+                .code(),
+            E_ABORT
+        );
     }
 
     #[test]
@@ -68,7 +73,10 @@ mod tests {
         let recovered = Cell::new(0);
         let _ = guard_recovering(|| recovered.set(recovered.get() + 1), || Ok(()));
         assert_eq!(recovered.get(), 0);
-        let _ = guard_recovering(|| recovered.set(recovered.get() + 1), || -> Result<()> { panic!() });
+        let _ = guard_recovering(
+            || recovered.set(recovered.get() + 1),
+            || -> Result<()> { panic!() },
+        );
         assert_eq!(recovered.get(), 1);
     }
 

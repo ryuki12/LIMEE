@@ -8,22 +8,27 @@
 
 use std::cell::RefCell;
 
-use windows::core::{w, Result, PCWSTR};
-use windows::Win32::Foundation::{GetLastError, ERROR_CLASS_ALREADY_EXISTS, HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND};
+use windows::Win32::Foundation::{
+    ERROR_CLASS_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, RECT, WPARAM,
+};
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+};
 use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MonitorFromRect, ValidateRect, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect, ValidateRect,
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetWindowLongPtrW, IsWindowVisible,
-    LoadCursorW, RegisterClassExW, SetWindowLongPtrW, SetWindowPos, ShowWindow, UnregisterClassW,
-    CS_DROPSHADOW, CS_HREDRAW, CS_VREDRAW, GWLP_USERDATA, HTTRANSPARENT, HWND_TOPMOST, IDC_ARROW,
-    MA_NOACTIVATE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, WM_ERASEBKGND, WM_MOUSEACTIVATE, WM_NCHITTEST,
-    WM_PAINT, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    CS_DROPSHADOW, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow,
+    GWLP_USERDATA, GetClientRect, GetWindowLongPtrW, HTTRANSPARENT, HWND_TOPMOST, IDC_ARROW,
+    IsWindowVisible, LoadCursorW, MA_NOACTIVATE, RegisterClassExW, SW_HIDE, SWP_NOACTIVATE,
+    SWP_SHOWWINDOW, SetWindowLongPtrW, SetWindowPos, ShowWindow, UnregisterClassW, WM_ERASEBKGND,
+    WM_MOUSEACTIVATE, WM_NCHITTEST, WM_PAINT, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP,
 };
+use windows::core::{PCWSTR, Result, w};
 
-use crate::candidate_layout::{palette, place, scale, window_size, Page, Palette};
+use crate::candidate_layout::{Page, Palette, palette, place, scale, window_size};
 use crate::candidate_render::{PixelSize, Renderer};
 use crate::dll::module_handle;
 use crate::theme::apps_use_dark_theme;
@@ -50,7 +55,10 @@ pub struct CandidateWindow {
 
 impl Default for CandidateWindow {
     fn default() -> Self {
-        Self { hwnd: None, painted: Box::new(RefCell::new(None)) }
+        Self {
+            hwnd: None,
+            painted: Box::new(RefCell::new(None)),
+        }
     }
 }
 
@@ -84,7 +92,12 @@ pub fn unregister_class() {
     let _ = unsafe { UnregisterClassW(CLASS_NAME, Some(module_handle().into())) };
 }
 
-unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+unsafe extern "system" fn window_proc(
+    hwnd: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
     match message {
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
         // Clicks fall through to the window below; v1 has no mouse support.
@@ -93,7 +106,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
         WM_PAINT => {
             // SAFETY: GWLP_USERDATA is either 0 or the address of the boxed
             // `RefCell` that `CandidateWindow` clears before freeing.
-            let cell = unsafe { (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<Option<Painted>>).as_ref() };
+            let cell = unsafe {
+                (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<Option<Painted>>).as_ref()
+            };
             if let Some(cell) = cell
                 && let Ok(mut painted) = cell.try_borrow_mut()
                 && let Some(p) = painted.as_mut()
@@ -115,19 +130,29 @@ fn client_size(hwnd: HWND) -> PixelSize {
     let mut rect = RECT::default();
     // SAFETY: `rect` outlives the call. On failure the rect stays empty.
     let _ = unsafe { GetClientRect(hwnd, &mut rect) };
-    PixelSize { width: (rect.right - rect.left).max(0) as u32, height: (rect.bottom - rect.top).max(0) as u32 }
+    PixelSize {
+        width: (rect.right - rect.left).max(0) as u32,
+        height: (rect.bottom - rect.top).max(0) as u32,
+    }
 }
 
 /// The owner's DPI is the one the host chose for the document's window.
 fn window_dpi(owner: HWND, popup: HWND) -> u32 {
     // SAFETY: both calls tolerate any handle and return 0 for an invalid one.
     let dpi = unsafe { GetDpiForWindow(owner) };
-    let dpi = if dpi == 0 { unsafe { GetDpiForWindow(popup) } } else { dpi };
+    let dpi = if dpi == 0 {
+        unsafe { GetDpiForWindow(popup) }
+    } else {
+        dpi
+    };
     if dpi == 0 { DEFAULT_DPI } else { dpi }
 }
 
 fn work_area_near(anchor: &RECT) -> RECT {
-    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
     // SAFETY: `info.cbSize` is set; `anchor` is a valid rectangle.
     let found = unsafe {
         let monitor = MonitorFromRect(anchor, MONITOR_DEFAULTTONEAREST);
@@ -137,7 +162,12 @@ fn work_area_near(anchor: &RECT) -> RECT {
         info.rcWork
     } else {
         // No monitor information: do not constrain the window.
-        RECT { left: i32::MIN / 2, top: i32::MIN / 2, right: i32::MAX / 2, bottom: i32::MAX / 2 }
+        RECT {
+            left: i32::MIN / 2,
+            top: i32::MIN / 2,
+            right: i32::MAX / 2,
+            bottom: i32::MAX / 2,
+        }
     }
 }
 
@@ -154,11 +184,22 @@ impl CandidateWindow {
         let renderer = self.take_renderer()?;
         let widths = renderer.measure(page)?;
         let (width_dip, height_dip) = window_size(&widths, page.footer.is_some());
-        let size = PixelSize { width: scale(width_dip, dpi) as u32, height: scale(height_dip, dpi) as u32 };
-        let at = place(anchor, (size.width as i32, size.height as i32), work_area_near(&anchor));
+        let size = PixelSize {
+            width: scale(width_dip, dpi) as u32,
+            height: scale(height_dip, dpi) as u32,
+        };
+        let at = place(
+            anchor,
+            (size.width as i32, size.height as i32),
+            work_area_near(&anchor),
+        );
         // The renderer moves into the cell so WM_PAINT can use it.
-        *self.painted.borrow_mut() =
-            Some(Painted { renderer, page: page.clone(), palette: palette(apps_use_dark_theme()), dpi });
+        *self.painted.borrow_mut() = Some(Painted {
+            renderer,
+            page: page.clone(),
+            palette: palette(apps_use_dark_theme()),
+            dpi,
+        });
         // SAFETY: `hwnd` is a live window created by this object.
         unsafe {
             SetWindowPos(
@@ -183,7 +224,9 @@ impl CandidateWindow {
 
     fn redraw(&self, hwnd: HWND, size: PixelSize) -> Result<()> {
         let mut painted = self.painted.borrow_mut();
-        let Some(p) = painted.as_mut() else { return Ok(()) };
+        let Some(p) = painted.as_mut() else {
+            return Ok(());
+        };
         p.renderer.draw(hwnd, &p.page, p.palette, size, p.dpi)
     }
 

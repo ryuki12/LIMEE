@@ -1,10 +1,10 @@
 use std::io;
 
-use windows::core::PWSTR;
-use windows::Win32::Foundation::{CloseHandle, LocalFree, HANDLE, HLOCAL};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HLOCAL, LocalFree};
 use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
-use windows::Win32::Security::{GetTokenInformation, TokenUser, TOKEN_QUERY, TOKEN_USER};
+use windows::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser};
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+use windows::core::PWSTR;
 
 const PIPE_PREFIX: &str = r"\\.\pipe\lime-";
 
@@ -28,30 +28,32 @@ fn current_user_sid_string() -> io::Result<String> {
 
 /// # Safety
 /// `token` は `TOKEN_QUERY` 権限で開いた有効なトークンのハンドルであること。
-unsafe fn sid_string_of_token(token: HANDLE) -> io::Result<String> { unsafe {
-    let mut needed = 0u32;
-    // 1 回目は必要なバイト数を知るためだけに呼ぶので、失敗（ERROR_INSUFFICIENT_BUFFER）が正常。
-    let _ = GetTokenInformation(token, TokenUser, None, 0, &mut needed);
-    if needed == 0 {
-        return Err(io::Error::last_os_error());
+unsafe fn sid_string_of_token(token: HANDLE) -> io::Result<String> {
+    unsafe {
+        let mut needed = 0u32;
+        // 1 回目は必要なバイト数を知るためだけに呼ぶので、失敗（ERROR_INSUFFICIENT_BUFFER）が正常。
+        let _ = GetTokenInformation(token, TokenUser, None, 0, &mut needed);
+        if needed == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // TOKEN_USER はポインターを含むので、u8 ではなく u64 のバッファーでアラインメントを満たす。
+        let mut buf = vec![0u64; (needed as usize).div_ceil(8)];
+        GetTokenInformation(
+            token,
+            TokenUser,
+            Some(buf.as_mut_ptr().cast()),
+            needed,
+            &mut needed,
+        )
+        .map_err(to_io)?;
+        let user = &*(buf.as_ptr().cast::<TOKEN_USER>());
+        let mut wide = PWSTR::null();
+        ConvertSidToStringSidW(user.User.Sid, &mut wide).map_err(to_io)?;
+        let text = wide.to_string();
+        let _ = LocalFree(Some(HLOCAL(wide.0.cast())));
+        text.map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
     }
-    // TOKEN_USER はポインターを含むので、u8 ではなく u64 のバッファーでアラインメントを満たす。
-    let mut buf = vec![0u64; (needed as usize).div_ceil(8)];
-    GetTokenInformation(
-        token,
-        TokenUser,
-        Some(buf.as_mut_ptr().cast()),
-        needed,
-        &mut needed,
-    )
-    .map_err(to_io)?;
-    let user = &*(buf.as_ptr().cast::<TOKEN_USER>());
-    let mut wide = PWSTR::null();
-    ConvertSidToStringSidW(user.User.Sid, &mut wide).map_err(to_io)?;
-    let text = wide.to_string();
-    let _ = LocalFree(Some(HLOCAL(wide.0.cast())));
-    text.map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
-}}
+}
 
 fn to_io(e: windows::core::Error) -> io::Error {
     io::Error::other(e)

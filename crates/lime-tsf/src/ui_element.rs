@@ -8,13 +8,13 @@
 use std::cell::{Cell, RefCell};
 
 use lime_core::CandidateList;
-use windows::core::{implement, ComObject, Interface, Result, BOOL, BSTR, GUID};
 use windows::Win32::Foundation::{E_INVALIDARG, E_POINTER};
 use windows::Win32::UI::TextServices::{
-    ITfCandidateListUIElement, ITfCandidateListUIElement_Impl, ITfContext, ITfDocumentMgr, ITfUIElement,
-    ITfUIElementMgr, ITfUIElement_Impl, TF_CLUIE_COUNT, TF_CLUIE_CURRENTPAGE, TF_CLUIE_DOCUMENTMGR,
-    TF_CLUIE_PAGEINDEX, TF_CLUIE_SELECTION, TF_CLUIE_STRING,
+    ITfCandidateListUIElement, ITfCandidateListUIElement_Impl, ITfContext, ITfDocumentMgr,
+    ITfUIElement, ITfUIElement_Impl, ITfUIElementMgr, TF_CLUIE_COUNT, TF_CLUIE_CURRENTPAGE,
+    TF_CLUIE_DOCUMENTMGR, TF_CLUIE_PAGEINDEX, TF_CLUIE_SELECTION, TF_CLUIE_STRING,
 };
+use windows::core::{BOOL, BSTR, ComObject, GUID, Interface, Result, implement};
 
 use crate::candidate_layout::PAGE_SIZE;
 use crate::dll::ObjectGuard;
@@ -32,7 +32,10 @@ const ALL_UPDATED: u32 = TF_CLUIE_DOCUMENTMGR
 
 /// Index of the first candidate of each page.
 pub fn page_starts(count: usize) -> Vec<u32> {
-    (0..count).step_by(PAGE_SIZE).map(|start| start as u32).collect()
+    (0..count)
+        .step_by(PAGE_SIZE)
+        .map(|start| start as u32)
+        .collect()
 }
 
 pub fn current_page(selected: usize) -> u32 {
@@ -149,7 +152,9 @@ impl UiElementHost {
     /// Reports `list`, opening the element if needed. Returns whether our own
     /// window should be shown.
     pub fn publish(&mut self, context: &ITfContext, list: &CandidateList) -> Result<bool> {
-        let Some(manager) = self.manager.clone() else { return Ok(true) };
+        let Some(manager) = self.manager.clone() else {
+            return Ok(true);
+        };
         if let Some(current) = &self.current {
             *current.element.list.borrow_mut() = list.clone();
             // SAFETY: `id` came from `BeginUIElement` and has not been ended.

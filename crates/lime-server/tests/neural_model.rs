@@ -8,7 +8,7 @@ use std::sync::Arc;
 use common::*;
 use lime_client::Client;
 use lime_protocol::Segment;
-use lime_server::{find_model_dir, inference_threads, Converter, KarukanRefiner, NeuralConverter};
+use lime_server::{Converter, KarukanRefiner, NeuralConverter, find_model_dir, inference_threads};
 
 fn model_dir() -> PathBuf {
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR"));

@@ -11,8 +11,8 @@ mod pipe_name;
 
 pub use error::ProtocolError;
 pub use frame::{
-    decode, decode_payload, encode, encode_payload, frame_len, read_frame, write_frame, HEADER_LEN,
-    MAX_FRAME_BYTES,
+    HEADER_LEN, MAX_FRAME_BYTES, decode, decode_payload, encode, encode_payload, frame_len,
+    read_frame, write_frame,
 };
 pub use message::{Request, Response, Segment};
 #[cfg(windows)]

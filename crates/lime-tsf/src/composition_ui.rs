@@ -6,12 +6,14 @@ use std::ops::Range;
 use std::ptr::null;
 
 use lime_core::View;
-use windows::core::Result;
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::System::Variant::VARIANT;
-use windows::Win32::UI::TextServices::{ITfContext, ITfRange, GUID_PROP_ATTRIBUTE, TF_ANCHOR_START};
-use windows::Win32::UI::WindowsAndMessaging::{GetGUIThreadInfo, GUITHREADINFO};
+use windows::Win32::UI::TextServices::{
+    GUID_PROP_ATTRIBUTE, ITfContext, ITfRange, TF_ANCHOR_START,
+};
+use windows::Win32::UI::WindowsAndMessaging::{GUITHREADINFO, GetGUIThreadInfo};
+use windows::core::Result;
 
 use crate::candidate_layout::page_of;
 use crate::display_attr::AttrAtoms;
@@ -60,23 +62,44 @@ pub fn apply_attributes(
 /// The caret of the focused window, for applications whose text store cannot
 /// say where the composition is.
 fn caret_screen_rect() -> Option<RECT> {
-    let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+    let mut info = GUITHREADINFO {
+        cbSize: size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
     // SAFETY: `info.cbSize` is set; thread id 0 means the foreground thread.
     unsafe { GetGUIThreadInfo(0, &mut info).ok()? };
     if info.hwndCaret.0.is_null() {
         return None;
     }
-    let mut top_left = POINT { x: info.rcCaret.left, y: info.rcCaret.top };
-    let mut bottom_right = POINT { x: info.rcCaret.right, y: info.rcCaret.bottom };
+    let mut top_left = POINT {
+        x: info.rcCaret.left,
+        y: info.rcCaret.top,
+    };
+    let mut bottom_right = POINT {
+        x: info.rcCaret.right,
+        y: info.rcCaret.bottom,
+    };
     // SAFETY: converts points of the caret's own window.
     unsafe {
         ClientToScreen(info.hwndCaret, &mut top_left).ok().ok()?;
-        ClientToScreen(info.hwndCaret, &mut bottom_right).ok().ok()?;
+        ClientToScreen(info.hwndCaret, &mut bottom_right)
+            .ok()
+            .ok()?;
     }
-    Some(RECT { left: top_left.x, top: top_left.y, right: bottom_right.x, bottom: bottom_right.y })
+    Some(RECT {
+        left: top_left.x,
+        top: top_left.y,
+        right: bottom_right.x,
+        bottom: bottom_right.y,
+    })
 }
 
-fn anchor(context: &ITfContext, ec: u32, composition: &ITfRange, rendered: &RenderedPreedit) -> Result<(HWND, RECT)> {
+fn anchor(
+    context: &ITfContext,
+    ec: u32,
+    composition: &ITfRange,
+    rendered: &RenderedPreedit,
+) -> Result<(HWND, RECT)> {
     // SAFETY: layout queries within an edit session.
     unsafe {
         let view = context.GetActiveView()?;
@@ -101,7 +124,11 @@ pub fn update_candidates(
     rendered: &RenderedPreedit,
     view: &View,
 ) {
-    let Some(list) = view.candidates.as_ref().filter(|list| !list.items.is_empty()) else {
+    let Some(list) = view
+        .candidates
+        .as_ref()
+        .filter(|list| !list.items.is_empty())
+    else {
         shared.hide_candidates();
         return;
     };
@@ -114,7 +141,12 @@ pub fn update_candidates(
         .unwrap_or(true);
     let shown = own_window.then(|| page_of(list)).and_then(|page| {
         let (owner, rect) = anchor(context, ec, composition, rendered).ok()?;
-        shared.candidates.try_borrow_mut().ok()?.show(owner, rect, &page).ok()
+        shared
+            .candidates
+            .try_borrow_mut()
+            .ok()?
+            .show(owner, rect, &page)
+            .ok()
     });
     if shown.is_none()
         && let Ok(mut window) = shared.candidates.try_borrow_mut()

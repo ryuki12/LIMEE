@@ -5,18 +5,18 @@
 //! pixel is then taken as its coverage and used as alpha for a flat foreground
 //! colour, which gives a transparent icon in whatever colour the taskbar needs.
 
-use windows::core::{w, Error, Result};
 use windows::Win32::Foundation::{COLORREF, RECT};
 use windows::Win32::Graphics::Gdi::{
-    CreateBitmap, CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, DrawTextW,
-    GetDC, ReleaseDC, SelectObject, SetBkMode, SetTextColor, ANTIALIASED_QUALITY, BITMAPINFO,
-    BITMAPINFOHEADER, BI_RGB, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DIB_RGB_COLORS, DT_CENTER,
-    DT_SINGLELINE, DT_VCENTER, FF_DONTCARE, FW_NORMAL, HBITMAP, HDC, HGDIOBJ, OUT_DEFAULT_PRECIS,
-    TRANSPARENT, DEFAULT_PITCH,
+    ANTIALIASED_QUALITY, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CLIP_DEFAULT_PRECIS, CreateBitmap,
+    CreateCompatibleDC, CreateDIBSection, CreateFontW, DEFAULT_CHARSET, DEFAULT_PITCH,
+    DIB_RGB_COLORS, DT_CENTER, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject, DrawTextW,
+    FF_DONTCARE, FW_NORMAL, GetDC, HBITMAP, HDC, HGDIOBJ, OUT_DEFAULT_PRECIS, ReleaseDC,
+    SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateIconIndirect, GetSystemMetrics, HICON, ICONINFO, SM_CXSMICON,
 };
+use windows::core::{Error, Result, w};
 
 /// Fallback when the system metric is unavailable.
 const DEFAULT_ICON_SIZE: i32 = 16;
@@ -87,7 +87,12 @@ fn dib_header(size: i32) -> BITMAPINFO {
 fn draw_glyph(dc: HDC, glyph: &str, size: i32) {
     let height = -((size as f32 * GLYPH_RATIO).round() as i32);
     let mut text: Vec<u16> = glyph.encode_utf16().collect();
-    let mut area = RECT { left: 0, top: 0, right: size, bottom: size };
+    let mut area = RECT {
+        left: 0,
+        top: 0,
+        right: size,
+        bottom: size,
+    };
     // SAFETY: `dc` is a valid memory DC with a bitmap selected; the font is
     // selected only for the draw and deleted afterwards.
     unsafe {
@@ -110,7 +115,12 @@ fn draw_glyph(dc: HDC, glyph: &str, size: i32) {
         let previous = SelectObject(dc, HGDIOBJ(font.0));
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, COLORREF(0x00FF_FFFF));
-        DrawTextW(dc, &mut text, &mut area, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        DrawTextW(
+            dc,
+            &mut text,
+            &mut area,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+        );
         SelectObject(dc, previous);
         let _ = DeleteObject(HGDIOBJ(font.0));
     }
@@ -130,7 +140,14 @@ pub fn create_icon(glyph: &str, dark_taskbar: bool) -> Result<HICON> {
         let screen = ScreenDc(GetDC(None));
         let memory = MemoryDc(CreateCompatibleDC(Some(screen.0)));
         let mut bits = std::ptr::null_mut();
-        let color = Bitmap(CreateDIBSection(Some(memory.0), &dib_header(size), DIB_RGB_COLORS, &mut bits, None, 0)?);
+        let color = Bitmap(CreateDIBSection(
+            Some(memory.0),
+            &dib_header(size),
+            DIB_RGB_COLORS,
+            &mut bits,
+            None,
+            0,
+        )?);
         if bits.is_null() {
             return Err(Error::from_thread());
         }
@@ -143,7 +160,13 @@ pub fn create_icon(glyph: &str, dark_taskbar: bool) -> Result<HICON> {
         }
         SelectObject(memory.0, original);
         let mask = Bitmap(CreateBitmap(size, size, 1, 1, None));
-        let info = ICONINFO { fIcon: true.into(), xHotspot: 0, yHotspot: 0, hbmMask: mask.0, hbmColor: color.0 };
+        let info = ICONINFO {
+            fIcon: true.into(),
+            xHotspot: 0,
+            yHotspot: 0,
+            hbmMask: mask.0,
+            hbmColor: color.0,
+        };
         CreateIconIndirect(&info)
     }
 }

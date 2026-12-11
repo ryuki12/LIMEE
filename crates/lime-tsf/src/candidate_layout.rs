@@ -52,10 +52,17 @@ pub fn page_of(list: &CandidateList) -> Page {
         .skip(first)
         .take(PAGE_SIZE)
         .enumerate()
-        .map(|(i, text)| Row { number: i + 1, text: text.clone() })
+        .map(|(i, text)| Row {
+            number: i + 1,
+            text: text.clone(),
+        })
         .collect();
     let footer = (total > PAGE_SIZE).then(|| format!("{}/{}", selected + 1, total));
-    Page { rows, highlight: selected - first, footer }
+    Page {
+        rows,
+        highlight: selected - first,
+        footer,
+    }
 }
 
 /// Window size in DIPs for rows whose text is `text_widths` wide.
@@ -133,18 +140,32 @@ mod tests {
     use super::*;
 
     fn list(count: usize, selected: usize) -> CandidateList {
-        CandidateList { items: (0..count).map(|i| format!("候補{i}")).collect(), selected }
+        CandidateList {
+            items: (0..count).map(|i| format!("候補{i}")).collect(),
+            selected,
+        }
     }
 
     fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
-        RECT { left, top, right, bottom }
+        RECT {
+            left,
+            top,
+            right,
+            bottom,
+        }
     }
 
     #[test]
     fn short_list_is_one_page_without_footer() {
         let page = page_of(&list(3, 1));
         assert_eq!(page.rows.len(), 3);
-        assert_eq!(page.rows[0], Row { number: 1, text: "候補0".into() });
+        assert_eq!(
+            page.rows[0],
+            Row {
+                number: 1,
+                text: "候補0".into()
+            }
+        );
         assert_eq!(page.highlight, 1);
         assert_eq!(page.footer, None);
     }
@@ -180,7 +201,10 @@ mod tests {
         assert_eq!(w, PADDING_X * 2.0 + NUMBER_WIDTH + NUMBER_GAP + 200.0);
         assert_eq!(h, PADDING_Y * 2.0 + ROW_HEIGHT * 2.0);
         let (narrow, with_footer) = window_size(&[10.0], true);
-        assert_eq!(narrow, PADDING_X * 2.0 + NUMBER_WIDTH + NUMBER_GAP + MIN_TEXT_WIDTH);
+        assert_eq!(
+            narrow,
+            PADDING_X * 2.0 + NUMBER_WIDTH + NUMBER_GAP + MIN_TEXT_WIDTH
+        );
         assert_eq!(with_footer, PADDING_Y * 2.0 + ROW_HEIGHT + FOOTER_HEIGHT);
     }
 
@@ -194,13 +218,29 @@ mod tests {
     #[test]
     fn window_goes_under_the_anchor_when_it_fits() {
         let at = place(rect(100, 100, 160, 120), (200, 150), rect(0, 0, 1920, 1080));
-        assert_eq!(at, POINT { x: 100, y: 120 + ANCHOR_GAP_PX });
+        assert_eq!(
+            at,
+            POINT {
+                x: 100,
+                y: 120 + ANCHOR_GAP_PX
+            }
+        );
     }
 
     #[test]
     fn window_flips_above_near_the_bottom_edge() {
-        let at = place(rect(100, 1000, 160, 1020), (200, 150), rect(0, 0, 1920, 1080));
-        assert_eq!(at, POINT { x: 100, y: 1000 - ANCHOR_GAP_PX - 150 });
+        let at = place(
+            rect(100, 1000, 160, 1020),
+            (200, 150),
+            rect(0, 0, 1920, 1080),
+        );
+        assert_eq!(
+            at,
+            POINT {
+                x: 100,
+                y: 1000 - ANCHOR_GAP_PX - 150
+            }
+        );
     }
 
     #[test]
@@ -212,7 +252,11 @@ mod tests {
 
     #[test]
     fn window_is_pushed_in_from_the_right_edge() {
-        let at = place(rect(1800, 100, 1850, 120), (200, 100), rect(0, 0, 1920, 1080));
+        let at = place(
+            rect(1800, 100, 1850, 120),
+            (200, 100),
+            rect(0, 0, 1920, 1080),
+        );
         assert_eq!(at.x, 1720);
     }
 

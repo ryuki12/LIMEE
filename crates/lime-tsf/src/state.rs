@@ -45,7 +45,10 @@ fn learning() -> Arc<dyn Learning> {
 fn open_learning() -> Arc<dyn Learning> {
     lime_learning::default_path()
         .and_then(lime_learning::SqliteLearning::open)
-        .map_or_else(|_| Arc::new(NoLearning) as Arc<dyn Learning>, |store| Arc::new(store))
+        .map_or_else(
+            |_| Arc::new(NoLearning) as Arc<dyn Learning>,
+            |store| Arc::new(store),
+        )
 }
 
 fn fresh_session() -> Session {

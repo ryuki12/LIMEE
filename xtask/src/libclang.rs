@@ -5,7 +5,7 @@ use std::fs::{self, File};
 use std::io;
 use std::path::Path;
 
-use crate::download::{fetch_verified, TaskResult};
+use crate::download::{TaskResult, fetch_verified};
 
 const WHEEL_NAME: &str = "libclang-18.1.1-py2.py3-none-win_amd64.whl";
 const WHEEL_URL: &str = "https://files.pythonhosted.org/packages/0b/2d/3f480b1e1d31eb3d6de5e3ef641954e5c67430d5ac93b7fa7e07589576c7/libclang-18.1.1-py2.py3-none-win_amd64.whl";

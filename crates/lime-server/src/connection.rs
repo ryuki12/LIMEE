@@ -1,8 +1,8 @@
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use lime_protocol::{
-    decode_payload, encode, frame_len, ProtocolError, Request, Response, HEADER_LEN,
+    HEADER_LEN, ProtocolError, Request, Response, decode_payload, encode, frame_len,
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 

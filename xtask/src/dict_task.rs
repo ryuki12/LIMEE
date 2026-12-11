@@ -4,13 +4,13 @@ use std::fs;
 use std::path::Path;
 use std::time::Instant;
 
-use lime_core::dict::{build, Dictionary};
+use lime_core::dict::{Dictionary, build};
 
-use crate::download::{ensure_files, TaskResult};
+use crate::download::{TaskResult, ensure_files};
 use crate::license;
 use crate::mozc::{
-    parse_matrix, parse_pos_ids, parse_words, COMMIT_SHA, DICTIONARY_PARTS, ID_DEF, MATRIX,
-    SOURCE_FILES,
+    COMMIT_SHA, DICTIONARY_PARTS, ID_DEF, MATRIX, SOURCE_FILES, parse_matrix, parse_pos_ids,
+    parse_words,
 };
 
 pub fn run(root: &Path) -> TaskResult<()> {

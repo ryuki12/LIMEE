@@ -4,9 +4,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use lime_core::{InputMode, Key};
-use windows::core::{implement, IUnknownImpl, Interface, Ref, Result, BOOL, GUID};
 use windows::Win32::Foundation::{E_FAIL, E_POINTER, LPARAM, WPARAM};
-use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
 use windows::Win32::UI::TextServices::{
     CLSID_TF_CategoryMgr, IEnumTfDisplayAttributeInfo, ITfCategoryMgr, ITfComposition,
@@ -15,12 +14,13 @@ use windows::Win32::UI::TextServices::{
     ITfKeyEventSink_Impl, ITfKeystrokeMgr, ITfTextInputProcessor_Impl, ITfTextInputProcessorEx,
     ITfTextInputProcessorEx_Impl, ITfThreadMgr, ITfUIElementMgr,
 };
+use windows::core::{BOOL, GUID, IUnknownImpl, Interface, Ref, Result, implement};
 
-use crate::display_attr::{attribute_info, AttrAtoms, AttributeEnum};
+use crate::display_attr::{AttrAtoms, AttributeEnum, attribute_info};
 use crate::dll::ObjectGuard;
-use crate::edit_session::{request, EditOp};
+use crate::edit_session::{EditOp, request};
 use crate::guard::{guard_key, guard_recovering};
-use crate::keys::{is_eaten, route, KeyContext, Modifiers, Route};
+use crate::keys::{KeyContext, Modifiers, Route, is_eaten, route};
 use crate::lang_bar::InputModeIndicator;
 use crate::state::{Shared, StaOnly};
 
@@ -65,7 +65,11 @@ fn is_down(vk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY) -> bool
 }
 
 fn read_modifiers() -> Modifiers {
-    Modifiers { shift: is_down(VK_SHIFT), ctrl: is_down(VK_CONTROL), alt: is_down(VK_MENU) }
+    Modifiers {
+        shift: is_down(VK_SHIFT),
+        ctrl: is_down(VK_CONTROL),
+        alt: is_down(VK_MENU),
+    }
 }
 
 impl LimeTextService_Impl {
@@ -86,7 +90,10 @@ impl LimeTextService_Impl {
         // SAFETY: COM call on interfaces held by this service; arguments outlive the call.
         unsafe { keystroke.AdviseKeyEventSink(client_id, &sink, true)? };
         let ui_manager = thread_mgr.cast::<ITfUIElementMgr>().ok();
-        *self.activation.borrow_mut() = Some(Activation { thread_mgr, client_id });
+        *self.activation.borrow_mut() = Some(Activation {
+            thread_mgr,
+            client_id,
+        });
         self.shared.ui_elements.borrow_mut().attach(ui_manager);
         self.install_ui();
         Ok(())
@@ -106,7 +113,11 @@ impl LimeTextService_Impl {
     }
 
     fn client_id(&self) -> Result<u32> {
-        self.activation.borrow().as_ref().map(|a| a.client_id).ok_or_else(|| E_FAIL.into())
+        self.activation
+            .borrow()
+            .as_ref()
+            .map(|a| a.client_id)
+            .ok_or_else(|| E_FAIL.into())
     }
 
     fn edit(&self, context: &ITfContext, op: EditOp) -> Result<()> {
@@ -116,7 +127,10 @@ impl LimeTextService_Impl {
 
     fn key_context(&self) -> KeyContext {
         let view = self.shared.view.borrow();
-        KeyContext { mode: view.mode, composing: !view.preedit.is_empty() }
+        KeyContext {
+            mode: view.mode,
+            composing: !view.preedit.is_empty(),
+        }
     }
 
     /// Takes the session's current view as the one on screen and shows its mode.
@@ -141,7 +155,13 @@ impl LimeTextService_Impl {
         let reaction = self.shared.session.borrow_mut().handle(key);
         let view = self.adopt_view();
         if reaction.commit.is_some() || was_composing || !view.preedit.is_empty() {
-            self.edit(context, EditOp::Apply { commit: reaction.commit, view })?;
+            self.edit(
+                context,
+                EditOp::Apply {
+                    commit: reaction.commit,
+                    view,
+                },
+            )?;
         }
         Ok(reaction.consumed)
     }
@@ -201,7 +221,12 @@ impl ITfKeyEventSink_Impl for LimeTextService_Impl {
         self.guarded(|| Ok(()))
     }
 
-    fn OnTestKeyDown(&self, _pic: Ref<ITfContext>, wparam: WPARAM, _lparam: LPARAM) -> Result<BOOL> {
+    fn OnTestKeyDown(
+        &self,
+        _pic: Ref<ITfContext>,
+        wparam: WPARAM,
+        _lparam: LPARAM,
+    ) -> Result<BOOL> {
         self.guarded_key(|| {
             let ctx = self.key_context();
             Ok(is_eaten(route(wparam.0 as u32, read_modifiers(), ctx), ctx).into())
@@ -215,18 +240,20 @@ impl ITfKeyEventSink_Impl for LimeTextService_Impl {
     }
 
     fn OnKeyDown(&self, pic: Ref<ITfContext>, wparam: WPARAM, _lparam: LPARAM) -> Result<BOOL> {
-        self.guarded_key(|| match route(wparam.0 as u32, read_modifiers(), self.key_context()) {
-            Route::Handle(key) => {
-                let context = pic.ok().map_err(|_| E_POINTER)?;
-                Ok(self.handle(context, key)?.into())
-            }
-            Route::FinalizeAndPass => {
-                let context = pic.ok().map_err(|_| E_POINTER)?;
-                self.finalize(context)?;
-                Ok(false.into())
-            }
-            Route::Pass => Ok(false.into()),
-        })
+        self.guarded_key(
+            || match route(wparam.0 as u32, read_modifiers(), self.key_context()) {
+                Route::Handle(key) => {
+                    let context = pic.ok().map_err(|_| E_POINTER)?;
+                    Ok(self.handle(context, key)?.into())
+                }
+                Route::FinalizeAndPass => {
+                    let context = pic.ok().map_err(|_| E_POINTER)?;
+                    self.finalize(context)?;
+                    Ok(false.into())
+                }
+                Route::Pass => Ok(false.into()),
+            },
+        )
     }
 
     fn OnKeyUp(&self, _pic: Ref<ITfContext>, _wparam: WPARAM, _lparam: LPARAM) -> Result<BOOL> {
@@ -239,7 +266,11 @@ impl ITfKeyEventSink_Impl for LimeTextService_Impl {
 }
 
 impl ITfCompositionSink_Impl for LimeTextService_Impl {
-    fn OnCompositionTerminated(&self, _ecwrite: u32, _composition: Ref<ITfComposition>) -> Result<()> {
+    fn OnCompositionTerminated(
+        &self,
+        _ecwrite: u32,
+        _composition: Ref<ITfComposition>,
+    ) -> Result<()> {
         self.guarded(|| {
             // The application ended the composition (focus change, click, ...);
             // keep no state that refers to it.

@@ -1,8 +1,8 @@
 use std::io::Cursor;
 
 use lime_protocol::{
-    decode, encode, frame_len, read_frame, write_frame, ProtocolError, Request, Response, Segment,
-    HEADER_LEN, MAX_FRAME_BYTES,
+    HEADER_LEN, MAX_FRAME_BYTES, ProtocolError, Request, Response, Segment, decode, encode,
+    frame_len, read_frame, write_frame,
 };
 
 fn sample_request() -> Request {

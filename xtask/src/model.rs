@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use crate::download::{fetch_verified, TaskResult};
+use crate::download::{TaskResult, fetch_verified};
 
 const REPO: &str = "togatogah/jinen-v2-xsmall.gguf";
 /// Pinned so everyone converts with the same weights; bump deliberately.

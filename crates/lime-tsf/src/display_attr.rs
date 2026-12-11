@@ -8,14 +8,14 @@
 use std::cell::Cell;
 
 use lime_core::SegmentStyle;
-use windows::core::{implement, Error, Result, BSTR, GUID};
 use windows::Win32::Foundation::{COLORREF, E_INVALIDARG, E_NOTIMPL, E_POINTER, S_FALSE};
 use windows::Win32::UI::TextServices::{
-    ITfCategoryMgr, ITfDisplayAttributeInfo, ITfDisplayAttributeInfo_Impl,
-    IEnumTfDisplayAttributeInfo, IEnumTfDisplayAttributeInfo_Impl, TF_ATTR_CONVERTED, TF_ATTR_INPUT,
+    IEnumTfDisplayAttributeInfo, IEnumTfDisplayAttributeInfo_Impl, ITfCategoryMgr,
+    ITfDisplayAttributeInfo, ITfDisplayAttributeInfo_Impl, TF_ATTR_CONVERTED, TF_ATTR_INPUT,
     TF_ATTR_TARGET_CONVERTED, TF_CT_COLORREF, TF_CT_NONE, TF_DA_COLOR, TF_DA_COLOR_0,
     TF_DISPLAYATTRIBUTE, TF_LS_DOT, TF_LS_SOLID,
 };
+use windows::core::{BSTR, Error, GUID, Result, implement};
 
 use crate::dll::ObjectGuard;
 use crate::state::StaOnly;
@@ -31,9 +31,21 @@ const ACCENT_COLORREF: u32 = 0x00E3_6A2D;
 /// Every style with its GUID and the description shown in text-service settings.
 const ATTRIBUTES: [(SegmentStyle, GUID, &str); 4] = [
     (SegmentStyle::Live, GUID_ATTR_LIVE, "LIMEE live conversion"),
-    (SegmentStyle::Focused, GUID_ATTR_FOCUSED, "LIMEE focused segment"),
-    (SegmentStyle::Converted, GUID_ATTR_CONVERTED, "LIMEE converted segment"),
-    (SegmentStyle::Pending, GUID_ATTR_PENDING, "LIMEE unconverted input"),
+    (
+        SegmentStyle::Focused,
+        GUID_ATTR_FOCUSED,
+        "LIMEE focused segment",
+    ),
+    (
+        SegmentStyle::Converted,
+        GUID_ATTR_CONVERTED,
+        "LIMEE converted segment",
+    ),
+    (
+        SegmentStyle::Pending,
+        GUID_ATTR_PENDING,
+        "LIMEE unconverted input",
+    ),
 ];
 
 pub fn guid_for(style: SegmentStyle) -> GUID {
@@ -41,19 +53,34 @@ pub fn guid_for(style: SegmentStyle) -> GUID {
 }
 
 fn entry_for(style: SegmentStyle) -> (SegmentStyle, GUID, &'static str) {
-    ATTRIBUTES.iter().copied().find(|(s, ..)| *s == style).unwrap_or(ATTRIBUTES[0])
+    ATTRIBUTES
+        .iter()
+        .copied()
+        .find(|(s, ..)| *s == style)
+        .unwrap_or(ATTRIBUTES[0])
 }
 
 fn style_for(guid: &GUID) -> Option<SegmentStyle> {
-    ATTRIBUTES.iter().find(|(_, g, _)| g == guid).map(|(s, ..)| *s)
+    ATTRIBUTES
+        .iter()
+        .find(|(_, g, _)| g == guid)
+        .map(|(s, ..)| *s)
 }
 
 fn color_none() -> TF_DA_COLOR {
-    TF_DA_COLOR { r#type: TF_CT_NONE, Anonymous: TF_DA_COLOR_0 { nIndex: 0 } }
+    TF_DA_COLOR {
+        r#type: TF_CT_NONE,
+        Anonymous: TF_DA_COLOR_0 { nIndex: 0 },
+    }
 }
 
 fn color_ref(value: u32) -> TF_DA_COLOR {
-    TF_DA_COLOR { r#type: TF_CT_COLORREF, Anonymous: TF_DA_COLOR_0 { cr: COLORREF(value) } }
+    TF_DA_COLOR {
+        r#type: TF_CT_COLORREF,
+        Anonymous: TF_DA_COLOR_0 {
+            cr: COLORREF(value),
+        },
+    }
 }
 
 /// Live and converted text carry a thin underline in the text colour, the
@@ -63,7 +90,12 @@ pub fn attribute_for(style: SegmentStyle) -> TF_DISPLAYATTRIBUTE {
     let (line, bold, line_color, info) = match style {
         SegmentStyle::Live => (TF_LS_SOLID, false, color_none(), TF_ATTR_CONVERTED),
         SegmentStyle::Converted => (TF_LS_SOLID, false, color_none(), TF_ATTR_CONVERTED),
-        SegmentStyle::Focused => (TF_LS_SOLID, true, color_ref(ACCENT_COLORREF), TF_ATTR_TARGET_CONVERTED),
+        SegmentStyle::Focused => (
+            TF_LS_SOLID,
+            true,
+            color_ref(ACCENT_COLORREF),
+            TF_ATTR_TARGET_CONVERTED,
+        ),
         SegmentStyle::Pending => (TF_LS_DOT, false, color_none(), TF_ATTR_INPUT),
     };
     TF_DISPLAYATTRIBUTE {
@@ -92,7 +124,10 @@ impl AttrAtoms {
     }
 
     pub fn get(&self, style: SegmentStyle) -> u32 {
-        let index = ATTRIBUTES.iter().position(|(s, ..)| *s == style).unwrap_or(0);
+        let index = ATTRIBUTES
+            .iter()
+            .position(|(s, ..)| *s == style)
+            .unwrap_or(0);
         self.0[index]
     }
 }
@@ -105,7 +140,10 @@ pub struct AttributeInfo {
 
 impl AttributeInfo {
     pub fn new(style: SegmentStyle) -> Self {
-        Self { _guard: ObjectGuard::new(), style }
+        Self {
+            _guard: ObjectGuard::new(),
+            style,
+        }
     }
 }
 
@@ -153,7 +191,10 @@ pub struct AttributeEnum {
 
 impl AttributeEnum {
     pub fn new(next: usize) -> Self {
-        Self { _guard: ObjectGuard::new(), next: StaOnly(Cell::new(next)) }
+        Self {
+            _guard: ObjectGuard::new(),
+            next: StaOnly(Cell::new(next)),
+        }
     }
 }
 
@@ -165,7 +206,12 @@ impl IEnumTfDisplayAttributeInfo_Impl for AttributeEnum_Impl {
         Ok(AttributeEnum::new(self.next.get()).into())
     }
 
-    fn Next(&self, ulcount: u32, rginfo: *mut Option<ITfDisplayAttributeInfo>, pcfetched: *mut u32) -> Result<()> {
+    fn Next(
+        &self,
+        ulcount: u32,
+        rginfo: *mut Option<ITfDisplayAttributeInfo>,
+        pcfetched: *mut u32,
+    ) -> Result<()> {
         if rginfo.is_null() {
             return Err(E_POINTER.into());
         }
@@ -173,7 +219,11 @@ impl IEnumTfDisplayAttributeInfo_Impl for AttributeEnum_Impl {
         while fetched < ulcount && self.next.get() < ATTRIBUTES.len() {
             let (style, ..) = ATTRIBUTES[self.next.get()];
             // SAFETY: the caller provides room for `ulcount` slots; `fetched < ulcount`.
-            unsafe { rginfo.add(fetched as usize).write(Some(AttributeInfo::new(style).into())) };
+            unsafe {
+                rginfo
+                    .add(fetched as usize)
+                    .write(Some(AttributeInfo::new(style).into()))
+            };
             self.next.set(self.next.get() + 1);
             fetched += 1;
         }
@@ -181,7 +231,11 @@ impl IEnumTfDisplayAttributeInfo_Impl for AttributeEnum_Impl {
             // SAFETY: non-null out parameter.
             unsafe { pcfetched.write(fetched) };
         }
-        if fetched == ulcount { Ok(()) } else { Err(S_FALSE.into()) }
+        if fetched == ulcount {
+            Ok(())
+        } else {
+            Err(S_FALSE.into())
+        }
     }
 
     fn Reset(&self) -> Result<()> {
@@ -192,7 +246,11 @@ impl IEnumTfDisplayAttributeInfo_Impl for AttributeEnum_Impl {
     fn Skip(&self, ulcount: u32) -> Result<()> {
         let target = self.next.get().saturating_add(ulcount as usize);
         self.next.set(target.min(ATTRIBUTES.len()));
-        if target <= ATTRIBUTES.len() { Ok(()) } else { Err(S_FALSE.into()) }
+        if target <= ATTRIBUTES.len() {
+            Ok(())
+        } else {
+            Err(S_FALSE.into())
+        }
     }
 }
 
@@ -229,7 +287,10 @@ mod tests {
         assert!(attr.fBoldLine.as_bool());
         assert_eq!(attr.crLine.r#type, TF_CT_COLORREF);
         // SAFETY: `type` says the union holds a COLORREF.
-        assert_eq!(unsafe { attr.crLine.Anonymous.cr }, COLORREF(ACCENT_COLORREF));
+        assert_eq!(
+            unsafe { attr.crLine.Anonymous.cr },
+            COLORREF(ACCENT_COLORREF)
+        );
     }
 
     #[test]

@@ -4,13 +4,13 @@
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicIsize, AtomicUsize, Ordering};
 
-use windows::core::{Interface, BOOL, GUID, HRESULT};
 use windows::Win32::Foundation::{
     CLASS_E_CLASSNOTAVAILABLE, E_POINTER, HINSTANCE, HMODULE, S_FALSE, S_OK, TRUE,
 };
 use windows::Win32::System::Com::IClassFactory;
 use windows::Win32::System::LibraryLoader::DisableThreadLibraryCalls;
 use windows::Win32::System::SystemServices::{DLL_PROCESS_ATTACH, DLL_PROCESS_DETACH};
+use windows::core::{BOOL, GUID, HRESULT, Interface};
 
 use crate::candidate_window::unregister_class;
 use crate::factory::ClassFactory;
@@ -83,7 +83,11 @@ pub extern "system" fn DllCanUnloadNow() -> HRESULT {
     guard(|| {
         let objects = OBJECT_COUNT.load(Ordering::Acquire);
         let locks = LOCK_COUNT.load(Ordering::Acquire);
-        Ok(if can_unload(objects, locks) { S_OK } else { S_FALSE })
+        Ok(if can_unload(objects, locks) {
+            S_OK
+        } else {
+            S_FALSE
+        })
     })
     .unwrap_or(S_FALSE)
 }

@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use lime_client::Client;
 use lime_server::{
-    find_model_dir, inference_threads, Converter, KarukanRefiner, NeuralConverter, Server,
+    Converter, KarukanRefiner, NeuralConverter, Server, find_model_dir, inference_threads,
 };
 use tokio::sync::oneshot;
 
@@ -270,7 +270,9 @@ fn startup_child() {
 }
 
 fn startup() {
-    println!("| run | child: load+warm-up | model load | of which tokenizer.json parse | warm-up | real lime-server: first answer | first neural answer |");
+    println!(
+        "| run | child: load+warm-up | model load | of which tokenizer.json parse | warm-up | real lime-server: first answer | first neural answer |"
+    );
     println!("| --- | --- | --- | --- | --- | --- | --- |");
     for run in 1..=STARTUP_RUNS {
         let child = run_child_breakdown();

@@ -4,13 +4,13 @@ use std::mem::ManuallyDrop;
 use std::rc::Rc;
 
 use lime_core::View;
-use windows::core::{implement, Interface, Result};
 use windows::Win32::UI::TextServices::{
     ITfCompositionSink, ITfContext, ITfContextComposition, ITfEditSession, ITfEditSession_Impl,
     ITfInsertAtSelection, ITfRange, TF_AE_NONE, TF_ANCHOR_END, TF_CONTEXT_EDIT_CONTEXT_FLAGS,
-    TF_ES_ASYNC, TF_ES_READWRITE, TF_ES_SYNC, TF_E_SYNCHRONOUS, TF_IAS_QUERYONLY, TF_SELECTION,
+    TF_E_SYNCHRONOUS, TF_ES_ASYNC, TF_ES_READWRITE, TF_ES_SYNC, TF_IAS_QUERYONLY, TF_SELECTION,
     TF_SELECTIONSTYLE,
 };
+use windows::core::{Interface, Result, implement};
 
 use crate::composition_ui::{apply_attributes, clear_attributes, update_candidates};
 use crate::guard::guard_recovering;
@@ -94,7 +94,13 @@ impl EditSession {
         let range = self.composition_range(ec)?;
         // SAFETY: TSF call on a live context or composition, made inside an edit session.
         unsafe { range.SetText(ec, 0, &rendered.text)? };
-        apply_attributes(&self.context, ec, &range, &rendered, self.shared.atoms.get())?;
+        apply_attributes(
+            &self.context,
+            ec,
+            &range,
+            &rendered,
+            self.shared.atoms.get(),
+        )?;
         self.move_caret_to_end(ec, &range)?;
         update_candidates(&self.shared, &self.context, ec, &range, &rendered, view);
         Ok(())
@@ -161,7 +167,11 @@ impl EditSession {
     fn insert_at_selection(&self, ec: u32, text: &[u16]) -> Result<()> {
         let insert: ITfInsertAtSelection = self.context.cast()?;
         // SAFETY: TSF call on a live context or composition, made inside an edit session.
-        unsafe { insert.InsertTextAtSelection(ec, Default::default(), text).map(|_| ()) }
+        unsafe {
+            insert
+                .InsertTextAtSelection(ec, Default::default(), text)
+                .map(|_| ())
+        }
     }
 
     /// Collapses a clone, not `range`: collapsing the composition's own range
@@ -173,10 +183,16 @@ impl EditSession {
         unsafe { caret.Collapse(ec, TF_ANCHOR_END)? };
         let selection = TF_SELECTION {
             range: ManuallyDrop::new(Some(caret)),
-            style: TF_SELECTIONSTYLE { ase: TF_AE_NONE, fInterimChar: false.into() },
+            style: TF_SELECTIONSTYLE {
+                ase: TF_AE_NONE,
+                fInterimChar: false.into(),
+            },
         };
         // SAFETY: TSF call on a live context or composition, made inside an edit session.
-        let result = unsafe { self.context.SetSelection(ec, std::slice::from_ref(&selection)) };
+        let result = unsafe {
+            self.context
+                .SetSelection(ec, std::slice::from_ref(&selection))
+        };
         // `TF_SELECTION` holds the range in a `ManuallyDrop`; release it here.
         drop(ManuallyDrop::into_inner(selection.range));
         result

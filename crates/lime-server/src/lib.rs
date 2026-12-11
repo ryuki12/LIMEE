@@ -12,9 +12,9 @@ mod server;
 
 pub use converter::Converter;
 pub use neural::{
-    find_model_dir, inference_threads, KarukanRefiner, LoadTimings, NeuralConverter, NeuralError,
-    GGUF_NAME, MAX_THREADS, MODEL_SUBDIR,
+    GGUF_NAME, KarukanRefiner, LoadTimings, MAX_THREADS, MODEL_SUBDIR, NeuralConverter,
+    NeuralError, find_model_dir, inference_threads,
 };
 pub use refiner::{Refiner, RefinerConverter};
 #[cfg(windows)]
-pub use server::{serve, serve_with, ServeError, Server};
+pub use server::{ServeError, Server, serve, serve_with};
