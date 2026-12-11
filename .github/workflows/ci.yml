@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  pull_request:
+    # `edited` re-runs the title check when the PR title is changed.
+    types: [opened, edited, synchronize, reopened]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  # Never cancel a run on main: every commit there should get its own result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  test:
+    # Pinned: windows-latest can move to a newer Visual Studio, and .cargo/config.toml
+    # asks for "Visual Studio 17 2022".
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # Installs what rust-toolchain.toml names, with the components the checks below need.
+      - name: Install the Rust toolchain
+        run: rustup toolchain install --profile minimal --component clippy --component rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+
+      # Downloads only. data/build/lime.dict is rebuilt below from data/mozc, because it also
+      # depends on lime-core, which this key does not cover.
+      - name: Cache the files cargo xtask downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            .tools/libclang
+            data/mozc
+            data/models
+          key: xtask-downloads-${{ runner.os }}-${{ hashFiles('xtask/**') }}
+          restore-keys: |
+            xtask-downloads-${{ runner.os }}-
+
+      # Tests that read the dictionary or the model panic when the files are missing.
+      - run: cargo xtask libclang
+      - run: cargo xtask dict
+      - run: cargo xtask model
+
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+
+  pr-title:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    steps:
+      - uses: amannn/action-semantic-pull-request@v5
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            docs
+            refactor
+            perf
+            test
+            chore
+            ci
+
+  # The one required check for main: its name must not change.
+  ci-ok:
+    needs: [test, pr-title]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the results
+        env:
+          TEST: ${{ needs.test.result }}
+          PR_TITLE: ${{ needs.pr-title.result }}
+        run: |
+          echo "test=$TEST pr-title=$PR_TITLE"
+          # pr-title is skipped on push and workflow_dispatch; everything else must succeed.
+          if [ "$TEST" != "success" ]; then exit 1; fi
+          if [ "$PR_TITLE" != "success" ] && [ "$PR_TITLE" != "skipped" ]; then exit 1; fi

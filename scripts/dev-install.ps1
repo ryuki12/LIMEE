@@ -6,13 +6,19 @@ $ErrorActionPreference = 'Stop'
 
 $InstallDir = Join-Path $env:ProgramFiles 'LIMEE'
 $RepoRoot = Split-Path -Parent $PSScriptRoot
-$Dll = Join-Path $RepoRoot 'target\release\lime_tsf.dll'
-$Dict = Join-Path $RepoRoot 'data\build\lime.dict'
+# A release zip has the DLL and dict next to scripts\; a checkout has them in the build output.
+if (Test-Path (Join-Path $RepoRoot 'lime_tsf.dll')) {
+    $Dll = Join-Path $RepoRoot 'lime_tsf.dll'
+    $Dict = Join-Path $RepoRoot 'lime.dict'
+} else {
+    $Dll = Join-Path $RepoRoot 'target\release\lime_tsf.dll'
+    $Dict = Join-Path $RepoRoot 'data\build\lime.dict'
+}
 
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
     [Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin) {
-    $proc = Start-Process pwsh -Verb RunAs -Wait -PassThru -ArgumentList @(
+    $proc = Start-Process (Get-Process -Id $PID).Path -Verb RunAs -Wait -PassThru -ArgumentList @(
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath)
     exit $proc.ExitCode
 }

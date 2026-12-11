@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 要望・アイデア / Feature requests and ideas
+    url: https://github.com/ryuki12/LIMEE/discussions/categories/ideas
+    about: 機能の要望は Issue ではなく Discussions に書いてください。議論で合意したものをメンテナーが Issue にします。
+  - name: 質問 / Questions
+    url: https://github.com/ryuki12/LIMEE/discussions/categories/q-a
+    about: 使い方や動かないときの相談は Discussions の Q&A へ。
+  - name: 脆弱性 / Security vulnerability
+    url: https://github.com/ryuki12/LIMEE/security/advisories/new
+    about: セキュリティの問題は公開の Issue に書かず、こちらから非公開で報告してください。
