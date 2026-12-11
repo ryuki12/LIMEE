@@ -1,200 +1,200 @@
 # LIMEE
 
-Windows 向けのライブ変換 IME（Input Method Editor）のプロトタイプです。macOS の「ライブ変換」のように、ローマ字を打つたびに文全体をその場で漢字かな交じりに変換し直します。
+[![CI](https://github.com/ryuki12/LIMEE/actions/workflows/ci.yml/badge.svg)](https://github.com/ryuki12/LIMEE/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-> **現状は実験段階です。** OS 非依存のコア（変換エンジン）とターミナルデモはテスト済みですが、Windows の TSF（Text Services Framework）に登録する DLL は **ビルドが通ることまでしか確認しておらず、実機で IME として動かしたことはありません。** 詳しくは「検証状況」を参照してください。
-
-## ライブ変換とは
-
-従来の IME は「ひらがなを打つ → Space で変換 → 候補を選ぶ → Enter で確定」という手順を踏みます。ライブ変換では変換操作を挟まず、打鍵のたびに入力途中の文全体を再変換して、未確定文字列（プリエディット）をそのまま漢字かな交じり文として表示します。
+LIMEE は、Windows で macOS の「ライブ変換」のように打てる日本語入力（IME）です。Rust で書いています。ローマ字を打つたびに、文全体をその場で漢字かな交じりに変換し直します。
 
 ```
 kyouhaiitenkidesune  →  今日はいい天気ですね
 ```
 
-打ち進めるうちに前の部分の変換結果が変わることがあります（文脈が増えて最適な区切りが変わるため）。Enter で確定、Esc で破棄します。
+<!-- 技術スタック図とデモ GIF は docs/images/ に置く予定です。 -->
 
-## 構成
+打ち進めるうちに、前の部分の変換結果が変わることがあります。文脈が増えて、いちばん自然な区切りが変わるためです。
 
-Cargo ワークスペースの主な crate は次の 3 つです。辞書を作る開発用タスク（`xtask`）もあります。
+## LIMEE の約束
 
-| crate | 内容 |
+優先順です。ぶつかったときは上を取ります。
+
+1. **何も気にしなくていい。** 入れたらそのまま使えます。設定画面はありません。設定が増えるほど、使う人が気にすることも増えるからです。
+2. **速い。** 起動直後から入力できます。打鍵のたびに、待たずに結果が出ます。
+3. **正しく変換する。** よく使う文が一発で通ります。間違えたら、選んだ候補を次から優先します。
+
+Windows と Mac のいいとこ取りです。F6〜F10 や変換・無変換キーは Windows の標準 IME と同じです。打つそばから変換されるライブ変換は Mac 流です。Space で開く候補一覧は、Windows 流に先頭の文節から始まります。詳しくは [docs/SPEC.md](docs/SPEC.md) を見てください。
+
+## 今の状態
+
+**開発版です。まだリリースはありません。** 作者の Windows 11 の PC では、IME として動いています。
+
+- 実験段階です。**仮想マシンかテスト用の PC で試してください。** IME の DLL は、キーボードを使うあらゆるアプリに読み込まれます。不具合があると、そのアプリが落ちたり、入力できなくなったりします。
+- 学習は接続済みです。候補一覧で選んだ変換を覚えます。
+- ニューラル変換サーバー（`lime-server`）は、まだ DLL につながっていません。今は辞書による変換だけで動いています。
+- ローマ字入力だけです。かな入力と 32 ビットのアプリには対応していません。
+- 既知の弱点は Issue にあります。たとえば次のものです。
+  - [#1](https://github.com/ryuki12/LIMEE/issues/1) 入力中の記号（`? ! / [ ] ~`）が確定して半角で入る
+  - [#2](https://github.com/ryuki12/LIMEE/issues/2) ローマ字表に Microsoft IME の綴りが足りない
+  - [#6](https://github.com/ryuki12/LIMEE/issues/6) 1 文字の読みの学習が助詞に効いてしまう
+  - [#7](https://github.com/ryuki12/LIMEE/issues/7) 候補一覧の並びが、表示中の変換と合わないことがある
+  - [#8](https://github.com/ryuki12/LIMEE/issues/8) パスワード欄でもキーを処理している（推測）
+
+これからの作業は、[Issues](https://github.com/ryuki12/LIMEE/issues) と [Discussions](https://github.com/ryuki12/LIMEE/discussions) で管理しています。
+
+## 入れ方
+
+Windows 10 / 11（x64）が対象です。管理者権限の確認（UAC）が出ます。
+
+### 配布 zip から
+
+Release が出たら、[Releases](https://github.com/ryuki12/LIMEE/releases) から `LIMEE-<タグ>-x64.zip` を取ります。まだ一度もリリースしていません。
+
+1. zip を展開します。
+2. `scripts\dev-install.ps1` を右クリックして「PowerShell で実行」を選びます。管理者権限の確認を許可します。
+3. `lime_tsf.dll` と `lime.dict` が `C:\Program Files\LIMEE` に置かれ、登録されます。
+
+### ソースから
+
+必要なものは「開発する」の節にあります。リポジトリの直下で、次を順に実行します。
+
+```powershell
+cargo xtask libclang      # 省略できます。DLL には使いません。ワークスペース全体のビルドとテストに要ります
+cargo xtask dict          # Mozc の辞書から data/build/lime.dict を作ります（約 100 MB を取得）
+cargo build -p lime-tsf --release
+pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev-install.ps1
+```
+
+### 入れたあと
+
+1. 設定 → 時刻と言語 → 言語と地域 → 日本語 → 言語のオプション → キーボード で LIMEE を確かめます。なければ追加します。
+2. `Win` + `Space` で LIMEE に切り替えて、メモ帳などで打ちます。
+
+> **入れ替えたあとは、使っているアプリを再起動してください。** 開いたままのアプリは古い DLL を使い続けます。エクスプローラーなど OS が持つプロセスは、サインアウトが要ります。
+
+古い DLL と辞書は `*.old-<日時>` という名前に退避されます。使用中のものは、次に入れるときに消えます。
+
+## 使い方
+
+打つと、下線付きで変換結果が出ます。変換のキーを押す必要はありません。主なキーは次のとおりです。
+
+| キー | 動作 |
 | --- | --- |
-| `crates/lime-core` | OS 非依存のコア。ローマ字→かな変換、辞書、ラティス + Viterbi による変換、入力中の状態機械（`Session`）。辞書の検索に `yada`、辞書ファイルの mmap に `memmap2` を使います。 |
-| `crates/lime-demo` | コアを試すためのターミナルデモ（`crossterm` 使用）。 |
-| `crates/lime-tsf` | Windows TSF テキストサービス（COM DLL）。`lime-core` を呼び出す薄い層。`cdylib`（登録する DLL）と `rlib`（単体テスト用）の両方を出力します。 |
-| `crates/lime-learning` | ユーザーが候補一覧で選んだ変換を覚える学習データ。SQLite（WAL）で `%APPDATA%\LIMEE\learning.db` に保存し、複数のアプリから同時に使えます。 |
-| `crates/lime-protocol` / `crates/lime-server` / `crates/lime-client` | 名前付きパイプの通信と、ニューラル変換（karukan-engine）で補正するサーバー。 |
+| 英字、`-`、`,`、`.` | ローマ字として入力します。`,` は「、」、`.` は「。」、`-` は「ー」です。 |
+| Space | 候補一覧を開きます。開いたあとは次の候補です。 |
+| Shift + Space、↑ | 候補一覧で、前の候補を選びます。 |
+| 1〜9 | 候補一覧で、番号の候補を選びます。 |
+| ← / → | 候補一覧で、注目する文節を移します。Shift を足すと文節を縮める・伸ばします。 |
+| Enter | 確定します。 |
+| Esc | 候補一覧では、一覧を閉じてライブ変換の表示に戻ります。入力中は、入力中の文字列を捨てます。 |
+| Backspace | 1 文字消します。 |
+| F6〜F10 | ひらがな、全角カタカナ、半角カタカナ、全角英数、半角英数に変えます。 |
+| 無変換 | 入力中は、ひらがなと全角カタカナを交互に切り替えます。入力中でなければ英数入力にします。 |
+| 変換 | 入力中は候補一覧を開きます。入力中でなければ日本語入力にします。 |
+| 半角/全角、Alt + `` ` `` | 日本語入力と英数入力を切り替えます。Alt + `` ` `` は US 配列用です。 |
+| Shift + 英字 | そこから英字入力になります。`Shift+G` のあとに `ithub` と打つと「Github」です。 |
+| Ctrl + Delete | 候補一覧で選んでいる候補の学習を消します。 |
 
-### 変換の仕組み（概要）
+- 数字は半角で入ります。入力中でないときの Space は全角スペースです（日本語入力のとき）。
+- 候補一覧で選んで確定した変換は、次から最初に出ます。学習データは `%APPDATA%\LIMEE\learning.db` に保存します。外には送りません。
+- 設定画面はありません。人によって正解が分かれる機能は入れない、という方針だからです。
 
-1. 入力したローマ字を、未確定の末尾（`n` や `ky` など）を除いてひらがなに変換します。
-2. ひらがな列の各位置から辞書を引き、辞書にある語を辺とするラティス（単語グラフ）を作ります。辞書にない文字は、1 文字ずつ高コストの「未知語」として扱います。
-3. 辺のコスト（語のコスト + Mozc の連接コスト表による、直前の語の右品詞 ID から次の語の左品詞 ID への接続コスト）の合計が最小になる経路を Viterbi 法で求めます。文頭と文末は品詞 ID 0 として扱います。
-4. その経路を連結した文字列に、末尾の未確定ローマ字をそのまま付けたものが、表示するプリエディットです。
+全部のキーと細かい動きは、[docs/SPEC.md](docs/SPEC.md) にあります。
 
-打鍵のたびにこの全体を計算し直すので、「前の部分の変換結果が後から変わる」ライブ変換の挙動になります。
+## 外し方と回復手順
 
-## 必要環境
+1. `Win` + `Space` で、別の入力方式（Microsoft IME など）に切り替えます。
+2. `scripts\dev-uninstall.ps1` を実行します（zip なら右クリックして「PowerShell で実行」）。登録を解除します。
+3. サインアウトするか、PC を再起動します。DLL を読み込んだままのアプリが終了します。
+4. もう一度 `scripts\dev-uninstall.ps1 -RemoveFiles` を実行します。`C:\Program Files\LIMEE` を消します。
 
-- Windows 10 / 11（x64）
-- [rustup](https://rustup.rs/) でインストールした Rust の stable ツールチェーン（`stable-x86_64-pc-windows-msvc`）
-- Visual Studio Build Tools の「C++ によるデスクトップ開発」ワークロード（MSVC リンカーと Windows SDK）
+学習データ `%APPDATA%\LIMEE` は残ります。要らなければ自分で消してください。
 
-## ビルドとテスト
+### 入力できなくなったとき
 
-```powershell
-cargo build --workspace              # すべてビルド
-cargo build -p lime-tsf --release    # IME の DLL（target\release\lime_tsf.dll）
-cargo test --workspace               # テスト
-cargo clippy --workspace --all-targets -- -D warnings
-```
-
-## 辞書を作る
-
-辞書は Mozc の OSS 辞書と連接コスト表から作ります。リポジトリには含めていないので、最初に 1 度作ってください（約 100 MB をダウンロードし、`data/mozc/` に保存します。数十秒かかります）。
-
-```powershell
-cargo xtask dict
-```
-
-google/mozc の特定のコミットに固定して取得し、`data/build/lime.dict`（約 63 MB、mmap して使う形式）を出力します。ダウンロード済みのファイルは再取得しません。
-
-## デモを試す（IME の登録は不要）
-
-```powershell
-cargo run -p lime-demo                 # data/build/lime.dict を使います
-cargo run -p lime-demo -- 辞書のパス    # 辞書ファイルを指定します
-```
-
-ローマ字を打つと、かな表示と変換結果が打鍵ごとに更新されます。Enter で確定、Backspace で 1 文字削除、Esc または Ctrl+C で終了です。
-
-| 入力（ローマ字） | 変換結果 |
-| --- | --- |
-| `kyouhaiitenkidesune` | 今日はいい天気ですね |
-| `watashihagakuseidesu` | 私は学生です |
-| `nihongowonyuuryokusuru` | 日本語を入力する |
-| `raibuhenkanhabenridesu` | ライブ変換は便利です |
-| `ashitahaamegafurukamoshirenai` | 明日は雨が降るかもしれない（Mozc のコストだけで変換すると「明日は雨がフルかもしれない」になります） |
-
-上の 5 文は、実際の辞書を使った受け入れテスト（`crates/lime-core/tests/mozc_dict.rs`）で検証しています。最後の 1 文は上記の理由で `#[ignore]` にしています。
-
-## IME として登録する（自己責任・実験用）
-
-> **先に「安全な外し方」と「回復手順」を読んでから試してください。** 実機での動作は未検証で、登録した IME がアプリケーションに読み込まれた状態で不具合があると、そのアプリが落ちたり入力できなくなったりする可能性があります。仮想マシンやテスト用ユーザーでの試用をおすすめします。
-
-1. リリースビルドを作ります: `cargo build -p lime-tsf --release`
-2. **DLL を `target` の外の固定場所にコピーします**（例: `C:\Program Files\LIMEE\lime_tsf.dll` や `C:\lime\lime_tsf.dll`）。登録中の DLL はアプリケーションに読み込まれてロックされるため、`target\release` に置いたままだと次回のビルド（`cargo build`）が上書きに失敗します。登録するのは必ずコピー先のパスです。
-
-   あわせて、辞書 `data\build\lime.dict`（`cargo xtask dict` で作ります）を **`lime_tsf.dll` と同じフォルダ** にコピーします（例: `C:\lime\lime.dict`）。DLL は自分の隣にある `lime.dict` を最初の入力時に読み込みます。ファイルがない、または壊れている場合は辞書なしで動作し、ひらがなのまま表示されます（入力自体は止まりません）。辞書は読み込み中のアプリケーションにロックされるため、差し替えや削除はそれらを終了してから行ってください。
-3. **管理者として実行した** PowerShell またはコマンドプロンプトで、絶対パスを指定して登録します。
-
-   ```powershell
-   regsvr32 C:\lime\lime_tsf.dll
-   ```
-
-   「DllRegisterServer は成功しました」と表示されれば完了です。失敗した場合は表示された HRESULT を確認してください。
-4. 設定 → 時刻と言語 → 言語と地域 → 日本語 → 言語のオプション → キーボード で LIMEE を追加します（すでに表示されていれば追加不要の場合があります）。
-5. `Win` + `Space` で入力方式を LIMEE に切り替え、メモ帳などで入力を試します。
-
-### 入力できるキー
-
-- `A`–`Z`（Shift / Ctrl / Alt なし）、`-`、`,`、`.` — ローマ字として入力
-- Backspace — 1 文字削除（入力中のみ）
-- Enter — 確定（入力中のみ）
-- Esc — 破棄（入力中のみ）
-- 入力中にそれ以外のキー（Space、矢印、Ctrl+何か、Shift+文字など）を押すと、その時点の変換結果を確定してからキーをアプリケーションに渡します。
-
-### 安全な外し方
-
-1. まず入力方式を別の IME（Microsoft IME など）に切り替えます（`Win` + `Space`）。
-2. 設定 → 時刻と言語 → 言語と地域 → 日本語 → 言語のオプション → キーボード で LIMEE を削除します。
-3. **管理者として実行した** PowerShell / コマンドプロンプトで登録を解除します。
-
-   ```powershell
-   regsvr32 /u C:\lime\lime_tsf.dll
-   ```
-
-4. サインアウトするか PC を再起動して、DLL を読み込んだままのプロセスを終了させます。
-5. その後で `C:\lime\lime_tsf.dll` と `C:\lime\lime.dict` を削除します（読み込まれたままだと削除できません）。
-
-### 入力できなくなったとき（回復手順）
-
-- `Win` + `Space` で別の入力方式（Microsoft IME など）に切り替えます。
-- それでも解決しない場合は、セーフモードで起動して上記の解除手順を実行します。
-- `regsvr32 /u` が失敗する場合は、レジストリエディタ（管理者）で次のキーを手動で削除し、サインアウトまたは再起動します。このプロジェクトで使っている CLSID は `{A588D3B8-A2C5-4153-893A-F2515BDA6B79}`、言語プロファイル GUID は `{2F89D8FC-0D93-4000-A36C-EE6785ABBE39}` です。
+- `Win` + `Space` で別の入力方式に切り替えます。
+- それでも直らないときは、セーフモードで起動して、上の手順を実行します。
+- `regsvr32 /u` が失敗するときは、管理者のレジストリエディターで次のキーを消して、サインアウトします。CLSID は `{A588D3B8-A2C5-4153-893A-F2515BDA6B79}`、言語プロファイル GUID は `{2F89D8FC-0D93-4000-A36C-EE6785ABBE39}` です。
 
   ```
   HKEY_CLASSES_ROOT\CLSID\{A588D3B8-A2C5-4153-893A-F2515BDA6B79}
   HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\CTF\TIP\{A588D3B8-A2C5-4153-893A-F2515BDA6B79}
   ```
 
-  キーボード一覧に LIMEE が残る場合は、ユーザー単位の言語設定（`HKEY_CURRENT_USER\Control Panel\International\User Profile\` 以下の日本語の項目に、上記 CLSID とプロファイル GUID を含む値が残ることがあります）も確認してください。この場所は一般的な TSF の仕組みに基づく説明で、LIMEE では実機確認していません。
+  キーボード一覧に LIMEE が残るときは、`HKEY_CURRENT_USER\Control Panel\International\User Profile\` 以下の日本語の項目も見てください。上の CLSID とプロファイル GUID を含む値が残ることがあります。この場所は TSF の一般的な仕組みから書いたもので、LIMEE では確かめていません。
 
-### 注意点
+## 開発する
 
-- **64 ビット専用です。** x64 の DLL は 32 ビットのアプリケーションには読み込まれないため、32 ビットアプリでは LIMEE は使えません（他の入力方式に切り替わるわけではなく、単に LIMEE が効きません）。
-- DLL は IME を使うあらゆるプロセスに読み込まれます。ストアアプリ（UWP）や管理者権限で動くアプリにも読み込まれうるため、読み込み先は実験用 PC に限る方が安全です。そのため、DLL は `Program Files` のようなすべてのアプリが読める場所に置いてください（ユーザーフォルダー配下だと、ストアアプリなどから読めずに IME が使えないことがあります）。
-- ストアアプリやタスクバーの入力インジケーターに表示するためのカテゴリ（`GUID_TFCAT_TIPCAP_IMMERSIVESUPPORT` / `SYSTRAYSUPPORT`）は登録していますが、実際に表示・動作するかは未確認です。
-- 表示属性（未確定文字列の下線）を提供するカテゴリ（`GUID_TFCAT_DISPLAYATTRIBUTEPROVIDER`）も登録します。アプリケーションは LIMEE の CLSID からこの情報を取得します。
+必要なものは次のとおりです。
 
-## 検証状況
+- Windows 10 / 11（x64）
+- [rustup](https://rustup.rs/) の stable ツールチェーン（`stable-x86_64-pc-windows-msvc`）
+- Visual Studio Build Tools の「C++ によるデスクトップ開発」
 
-| 項目 | 状態 |
+初回に、必要なファイルを取ります。ダウンロード済みのものは再取得しません。
+
+```powershell
+cargo xtask libclang   # ニューラル変換のビルドに要る libclang.dll を .tools/ に取得
+cargo xtask dict       # data/build/lime.dict を作る
+cargo xtask model      # ニューラル変換のモデルを data/models/ に取得
+```
+
+PR の前に、次の 3 つを通します。CI も同じものを実行します。
+
+```powershell
+cargo fmt --all
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+実機で確かめるときは、リリースビルドを作って `scripts/dev-install.ps1` を実行します（「入れ方」を参照）。
+
+**ターミナルデモ**は、IME を登録せずにコアを試せます。
+
+```powershell
+cargo run -p lime-demo                 # data/build/lime.dict を使います
+cargo run -p lime-demo -- 辞書のパス    # 辞書ファイルを指定します
+```
+
+端末にはない 3 つのキーを、Tab（半角/全角）、F2（無変換）、F3（変換）で代用します。ほかは IME と同じで、Space、Enter、Backspace、F6〜F10、Shift + ← / →、Ctrl + Delete が使えます。Esc は、何も入力していないときに終了します。Ctrl + C でも終了します。デモの学習データは一時フォルダーの `lime-demo-learning.db` に置きます。
+
+速さは `cargo run --release -p lime-core --example live_bench` で測れます。
+
+ブランチと PR のルールは [CONTRIBUTING.md](CONTRIBUTING.md) にあります。
+
+## 仕組み
+
+主な crate です。
+
+| crate | 内容 |
 | --- | --- |
-| `lime-core` の単体テスト（ローマ字、辞書の形式と検証、変換、エンジン） | 検証済み（`cargo test`） |
-| Mozc の辞書を使った変換の受け入れテスト | 5 文中 4 文が期待どおり（`cargo xtask dict` のあとで `cargo test`） |
-| ターミナルデモ | ビルドとコアのテストで確認。 |
-| `lime-tsf` のキー判定など純粋なロジックの単体テスト | 検証済み（`cargo test`） |
-| `lime-tsf` のビルド、clippy、DLL のエクスポート（`DllGetClassObject`、`DllCanUnloadNow`、`DllRegisterServer`、`DllUnregisterServer`） | 検証済み（`dumpbin /exports` で確認） |
-| `lime-tsf` の表示属性の範囲計算（UTF-16 位置）、候補ウィンドウの配置計算（画面外での反転、モニターの作業領域）、キー変換 | 検証済み（`cargo test`） |
-| 表示属性（下線）、候補ウィンドウ（Direct2D / DirectWrite）、`ITfCandidateListUIElement`、入力モードのインジケーター（言語バー） | ビルドは通るが、**実機では未検証** |
-| `regsvr32` による登録・解除 | **未検証**（開発中は実行していません） |
-| Windows 上の実際のアプリケーションでの入力、コンポジション表示、確定 | **未検証** |
-| ストアアプリ、昇格プロセス、フォーカス移動時の挙動 | **未検証** |
+| `crates/lime-core` | OS に依存しないコア。ローマ字→かな変換、辞書、ラティス + Viterbi の変換、入力中の状態機械（`Session`）。 |
+| `crates/lime-learning` | 選んだ変換の学習データ。SQLite（WAL）で `%APPDATA%\LIMEE\learning.db` に保存します。複数のアプリから同時に使えます。 |
+| `crates/lime-tsf` | Windows の TSF テキストサービス（COM DLL）。キーを `lime-core` に渡して、結果を描く薄い層です。 |
+| `crates/lime-demo` | コアを試すターミナルデモ。 |
+| `crates/lime-protocol`、`lime-server`、`lime-client` | 名前付きパイプの通信と、ニューラル変換サーバー。DLL とはまだつながっていません。 |
+| `xtask` | 辞書・モデル・libclang を取得する開発用タスク。 |
 
-TSF 部分は公開されているインターフェイスの仕様に沿って書いていますが、実機で動かしていないため、バグや仕様の読み違いが残っている可能性があります。
+変換の流れです。打鍵のたびに、全体をやり直します。
 
-## 制限事項
+1. ローマ字をひらがなにします。末尾の未確定（`n` や `ky` など）はそのまま残します。
+2. 辞書を引いて、語を辺とするラティス（単語グラフ）を作ります。辞書にない文字は、高コストの未知語にします。
+3. 語のコストと Mozc の連接コストの合計が最小になる経路を、Viterbi 法で求めます。学習した選択は、この経路選びに有利なボーナスとして入ります。
+4. 経路をつないだ文字列に、末尾のローマ字を付けて表示します。
 
-- **実機での TSF 動作は未検証**です（上記）。
-- 候補ウィンドウ（Space で開く縦の一覧）は、番号 1〜9 の行に分けて 9 件ずつ表示します。マウスでの選択には対応していません（クリックは背後のウィンドウに通ります）。キーの意味は `lime-core` の `Session` が決め、`lime-tsf` はキーを変換して渡し、結果を描くだけです。実機では未検証です。
-- 全画面のゲームなど、アプリケーション側が候補を描く場合に備えて `ITfCandidateListUIElement` に対応していますが、実機では未検証です。
-- 未確定文字列の下線は、ライブ変換と変換済みの文節が細い実線、注目中の文節が太い青の実線、まだかなにならないローマ字が点線です。下線を自分で描くアプリケーションでは、見た目が変わることがあります。
-- 入力モードの表示（あ / A）は言語バーとタスクバーのボタンに出しますが、クリックしても切り替わりません。切り替えは 半角/全角、無変換、変換、Alt + ` のキーで行います。アイコンは文字から実行時に作ります。
-- 文節の区切りを手で直す操作がありません。
-- 辞書は Mozc の OSS 辞書（IPAdic 由来）のため、新しい語や固有名詞に弱いです。辞書にない語は、かなのまま（未知語）になります。ユーザー辞書も学習もありません。
-- Mozc の変換では辞書以外の処理（リライタなど）が品質を補っていますが、LIMEE は辞書のコストと連接コストだけで経路を選ぶので、Mozc と同じ結果にはなりません。
-- `lime-tsf` は DLL と同じフォルダの `lime.dict` を読み込んで辞書変換します。`lime.dict` が見つからない場合は、ひらがなのまま表示されます。実機での変換は未検証です。
-- DLL の関数内でパニックが起きた場合は、そのキーをアプリケーションに渡して入力状態をリセットする作りにしていますが、実機では検証していません。
-- ローマ字入力のみです。かな入力（JIS かな配列）は扱いません。
-- `lime-tsf` がコアに渡すキーは、`a`–`z`、`-`、`,`、`.`、数字、Space（Shift + Space）、Enter、Esc、Backspace、矢印（Shift + ← / →）、変換、無変換、F6〜F10、Ctrl + Delete、半角/全角、Alt + ` です。Shift を押した英字や、Ctrl / Alt の組み合わせはコアに渡さず、入力中ならその時点の表示を確定してからアプリケーションへ渡します。
-- 半角/全角キーは、JIS キーボードのドライバーによって仮想キーコードが 0x19（`VK_KANJI`）、0xF3（`VK_OEM_AUTO`）、0xF4（`VK_OEM_ENLW`）のどれかで届くため、3 つとも切り替えキーとして扱います。実機のキーボードでは未確認です。Alt + ` は US 配列向けで、JIS 配列では `@` のキーに当たります。
-- 32 ビットアプリケーション未対応です（x64 の DLL のみ）。
-- DLL にアイコンのリソースがないため、既定のアイコンで表示されます。
-- 入力中にフォーカスが別の文書へ移った場合の扱いは単純で、アプリケーション側がコンポジションを終了した通知（`OnCompositionTerminated`）を受けたときにセッションを破棄し、候補ウィンドウを閉じるだけです。
-- 学習データの保存先はまだつないでいません（`NoLearning`）。`crates/lime-tsf/src/state.rs` の `learning()` が接続点です。
-- キー入力のたびに文全体を再変換します。`cargo run --release -p lime-core --example live_bench` で計測できます（この開発機では 52 文字の文でも 1 打鍵あたり 1 ms 未満でした）。
-
-## 次の一手
-
-- 候補ウィンドウと表示属性の実機での確認、マウスでの候補選択
-- 学習データ（SQLite）の接続
-- ユーザー辞書
-- 変換サーバーと DLL の連携（ニューラルによる変換の磨き上げ）
-- インストーラ（DLL の配置、登録、解除、アイコンの追加）
-- 実機での動作確認、ストアアプリ・昇格プロセス・フォーカス移動の検証
+ニューラルモデルによる補正は予定です。まだ DLL には入っていません。構成と技術の選び方は [docs/TECH.md](docs/TECH.md) にあります（一部は実装より古いことがあります）。
 
 ## 貢献する
 
 LIMEE は、みんなで育てる OSS にしたいと考えています。バグ報告、変換結果の報告、文書の修正、コードの修正を歓迎します。
 
+- 最初の一歩には、[`good first issue`](https://github.com/ryuki12/LIMEE/labels/good%20first%20issue) が向いています。断りなく着手して構いません。
 - 始め方、ブランチと PR のルール、AI を使うときの約束は [CONTRIBUTING.md](CONTRIBUTING.md) にあります。
 - 機能の要望や質問は、Issue ではなく [Discussions](https://github.com/ryuki12/LIMEE/discussions) へお願いします。
-- 参加するときは [行動規範](CODE_OF_CONDUCT.md) を守ってください。セキュリティの問題は [SECURITY.md](SECURITY.md) の手順で報告してください。
+- 参加するときは [行動規範](CODE_OF_CONDUCT.md) を守ってください。
+- セキュリティの問題は、公開の Issue に書かず [SECURITY.md](SECURITY.md) の手順で報告してください。
 
-## 辞書とライセンス
+## ライセンス
 
-- ソースコードは MIT ライセンスです（`LICENSE` を参照）。
-- 辞書データ（`cargo xtask dict` が取得して `lime.dict` に変換するもの）は Mozc の OSS 辞書と連接コスト表です。Mozc は BSD-3-Clause、辞書の元になった IPAdic は NAIST のライセンス、沖縄辞書はパブリックドメインです。これらの全文は [licenses/mozc-dictionary.txt](licenses/mozc-dictionary.txt) にあります。辞書データを含むファイル（`lime.dict`）を配布するときは、このファイルを同梱してください。辞書データ自体はリポジトリには含めていません。
-- 依存 crate: `windows` / `windows-core`（Microsoft、MIT または Apache-2.0）、`crossterm`（MIT）、`yada`、`memmap2`（いずれも MIT または Apache-2.0。開発用タスクでは `ureq`、同じく MIT または Apache-2.0）。それぞれの推移的依存のライセンスは `cargo tree` などで確認してください。
+- ソースコードは MIT ライセンスです（[LICENSE](LICENSE)）。
+- 辞書データ（`lime.dict`）は、Mozc の OSS 辞書と連接コスト表から作ります。Mozc は BSD-3-Clause、元になった IPAdic は NAIST のライセンス、沖縄辞書はパブリックドメインです。全文は [licenses/mozc-dictionary.txt](licenses/mozc-dictionary.txt) にあります。`lime.dict` を配布するときは、このファイルを同梱してください。辞書データ自体はリポジトリに含めていません。
+- ニューラル変換のモデル `jinen-v2-xsmall` は CC BY-SA 4.0 です。作者は Hitoshi Togasaki 氏で、学習データに国立国会図書館の全国書誌データを含みます。表示すべき出典を含めた全文は [licenses/jinen-v2-xsmall.txt](licenses/jinen-v2-xsmall.txt) にあります。モデルは配布 zip にもリポジトリにも含まれません。`cargo xtask model` で取得します。
+- 依存 crate のライセンスは `cargo tree` などで確認してください。
