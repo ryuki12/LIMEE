@@ -7,7 +7,7 @@ license.workspace = true
 
 [dependencies]
 lime-core = { path = "../lime-core" }
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 
 [dev-dependencies]
 tempfile = "3"
