@@ -1,0 +1,33 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        アイデアをありがとうございます。日本語でも英語でも書けます。
+        LIMEE は「何も気にしなくていい」を最優先にしていて、設定画面を作りません。提案する前に [docs/SPEC.md](https://github.com/ryuki12/LIMEE/blob/main/docs/SPEC.md#何も気にしなくていいを守るためのルール) の該当部分を読んでください。
+        ここで合意できたものを、メンテナーが Issue にします。
+  - type: textarea
+    id: problem
+    attributes:
+      label: 困っていること / Problem
+      description: 何をしたくて、今どうなるかを書いてください。解決策より先に、困りごとを教えてください。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 提案 / Proposal
+      description: どうなってほしいかを書いてください。
+    validations:
+      required: true
+  - type: textarea
+    id: other-ime
+    attributes:
+      label: 他の IME ではどうなっているか / How other IMEs behave
+      description: Microsoft IME、macOS の日本語入力、Google 日本語入力などで、どうなっているか知っていれば書いてください。
+  - type: checkboxes
+    id: no-settings
+    attributes:
+      label: 確認
+      options:
+        - label: この提案は設定項目を増やさずに実現できる。または、全員にとって正しい既定値がある
+          required: true

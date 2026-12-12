@@ -14,7 +14,7 @@ $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIden
 if (-not $isAdmin) {
     $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath)
     if ($RemoveFiles) { $argList += '-RemoveFiles' }
-    $proc = Start-Process pwsh -Verb RunAs -Wait -PassThru -ArgumentList $argList
+    $proc = Start-Process (Get-Process -Id $PID).Path -Verb RunAs -Wait -PassThru -ArgumentList $argList
     exit $proc.ExitCode
 }
 

@@ -1,0 +1,78 @@
+name: Release
+
+# Builds the distribution zip and attaches it to a DRAFT release. A maintainer publishes it.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  # windows-2025 ships Visual Studio 2026 only; .cargo/config.toml names 2022 for local machines
+  # and does not force it, so this wins.
+  CMAKE_GENERATOR: Visual Studio 18 2026
+
+jobs:
+  release:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the Rust toolchain
+        run: rustup toolchain install --profile minimal
+
+      - uses: Swatinem/rust-cache@v2
+
+      - run: cargo xtask libclang
+      - run: cargo xtask dict
+
+      # lime-tsf is the only artifact installed on a user's machine. lime-server (the neural
+      # converter) is not wired to the DLL yet, so it and the model are not shipped.
+      - run: cargo build --release -p lime-tsf
+
+      - name: Package
+        run: |
+          $name = "LIMEE-$env:TAG-x64"
+          $dir = Join-Path $env:RUNNER_TEMP $name
+          New-Item -ItemType Directory -Path "$dir\scripts" | Out-Null
+          Copy-Item target\release\lime_tsf.dll $dir
+          Copy-Item data\build\lime.dict $dir
+          Copy-Item LICENSE $dir
+          Copy-Item licenses -Destination "$dir\licenses" -Recurse
+          Copy-Item scripts\dev-install.ps1, scripts\dev-uninstall.ps1 "$dir\scripts"
+          @'
+          LIMEE の入れ方
+
+          実験段階のため、仮想マシンかテスト用の PC で試してください。
+          詳しい注意と、入力できなくなったときの回復手順は、リポジトリの README.md にあります。
+
+          1. この zip を展開します。
+          2. scripts フォルダーの dev-install.ps1 を右クリックして「PowerShell で実行」を選びます。
+             管理者権限の確認が出たら、許可します。
+             C:\Program Files\LIMEE に lime_tsf.dll と lime.dict をコピーして、登録します。
+          3. 設定 > 時刻と言語 > 言語と地域 > 日本語 > 言語のオプション > キーボード で LIMEE を確かめます。
+             表示されていなければ追加します。
+          4. Win + Space で LIMEE に切り替えて、メモ帳などで入力します。
+
+          入れ替えたあとは、使っているアプリを再起動してください。
+          開いたままのアプリは、古い DLL を使い続けます。
+
+          外すときは、別の入力方式に切り替えてから、scripts\dev-uninstall.ps1 を同じ方法で実行します。
+          そのあとサインアウトして、もう一度 -RemoveFiles を付けて実行すると、ファイルを削除します。
+
+          ライセンスは LICENSE と licenses フォルダーにあります。
+          '@ | Set-Content -Path "$dir\INSTALL.txt" -Encoding utf8BOM
+          $zip = Join-Path $env:RUNNER_TEMP "$name.zip"
+          Compress-Archive -Path $dir -DestinationPath $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  $name.zip" | Set-Content -Path "$zip.sha256" -Encoding ascii
+          "ZIP=$zip" >> $env:GITHUB_ENV
+
+      - name: Create the draft release
+        run: gh release create $env:TAG --draft --generate-notes --title $env:TAG $env:ZIP "$env:ZIP.sha256"

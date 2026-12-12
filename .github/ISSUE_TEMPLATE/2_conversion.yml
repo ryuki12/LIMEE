@@ -1,0 +1,50 @@
+name: 変換結果がおかしい / Wrong conversion
+description: 入力に対して出る変換結果が期待と違うときに使います（辞書・変換の報告）
+labels: ["area: conversion", "state: needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        変換結果の報告は、1 件につき 1 つの Issue にしてください。たくさんある場合は、代表的な例を 1 つ書いて、ほかは「他の例」に並べてください。
+        **パスワードなど、他人に見せたくない入力は書かないでください。**
+        キーが効かない、落ちる、表示が崩れるなど、変換結果以外の不具合は「バグ報告」へお願いします。
+  - type: textarea
+    id: keystrokes
+    attributes:
+      label: 打ったキー / Keystrokes
+      description: 打ったキーをそのまま書いてください。例 `kyouhaiitenkidesune`
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: actual
+    attributes:
+      label: 出た変換 / Actual conversion
+      description: Enter で確定する前に表示されていた結果。
+    validations:
+      required: true
+  - type: input
+    id: expected
+    attributes:
+      label: 期待した変換 / Expected conversion
+    validations:
+      required: true
+  - type: textarea
+    id: more-examples
+    attributes:
+      label: 同じ文脈での他の例 / Other examples in the same context
+      description: 同じ原因かもしれない例があれば、打ったキー・出た変換・期待した変換を並べてください。
+  - type: dropdown
+    id: learning
+    attributes:
+      label: 学習の影響 / Effect of learning
+      description: LIMEE は、候補一覧で選んだ変換を覚えます。それが原因かどうかを切り分けるための項目です。候補一覧で Ctrl+Delete を押すと、選んでいる候補の学習を消せます。
+      options:
+        - 試していない / Not tried
+        - 学習を消しても同じ変換になる / Still happens after clearing the learning
+        - 学習を消したら直った / Fixed after clearing the learning
+  - type: textarea
+    id: notes
+    attributes:
+      label: 補足 / Additional context
+      description: LIMEE のバージョン（Release のタグ、または自分でビルドしたならコミット）を書いてもらえると助かります。

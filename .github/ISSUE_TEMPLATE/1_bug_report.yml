@@ -1,0 +1,87 @@
+name: バグ報告 / Bug report
+description: 再現できる不具合を報告します（変換結果がおかしいだけのときは「変換結果がおかしい」へ）
+labels: ["type: bug", "state: needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        報告ありがとうございます。日本語でも英語でも書けます。
+        **パスワードなど、他人に見せたくない入力は書かないでください。** 再現に必要なら、別の文字に置き換えてください。
+        機能の要望や質問は、Issue ではなく [Discussions](https://github.com/ryuki12/LIMEE/discussions) へお願いします。
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 何が起きたか / What happened
+      description: 何をしようとして、何が起きたかを書いてください。
+    validations:
+      required: true
+  - type: textarea
+    id: keystrokes
+    attributes:
+      label: 打ったキー / Keystrokes
+      description: 打ったキーをそのまま書いてください。例 `kantann` のあと Space
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期待した結果 / Expected result
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 実際の結果 / Actual result
+    validations:
+      required: true
+  - type: input
+    id: windows-version
+    attributes:
+      label: Windows のバージョン / Windows version
+      description: "`winver` を実行すると出る、バージョンとビルド番号を書いてください。"
+      placeholder: "例: Windows 11 24H2 (OS ビルド 26100.1234)"
+    validations:
+      required: true
+  - type: input
+    id: limee-version
+    attributes:
+      label: LIMEE のバージョン / LIMEE version
+      description: Release のタグ。自分でビルドしたなら、そのコミットのハッシュ。
+      placeholder: "例: v0.1.0 または 517f493"
+    validations:
+      required: true
+  - type: dropdown
+    id: keyboard-layout
+    attributes:
+      label: キーボード配列 / Keyboard layout
+      options:
+        - JIS
+        - US
+        - その他 / Other
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: 起きたアプリ / App where it happened
+      description: 複数のアプリで起きるなら、すべて書いてください。
+      placeholder: 例 メモ帳、Chrome
+    validations:
+      required: true
+  - type: checkboxes
+    id: restarted
+    attributes:
+      label: 確認
+      options:
+        - label: LIMEE を入れ替えたあと、そのアプリを再起動してから試した（古い DLL が読み込まれたままのことがあるため）
+          required: true
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: スクリーンショット / Screenshots
+      description: あれば貼ってください。画面に写り込む個人情報に気をつけてください。
+  - type: textarea
+    id: notes
+    attributes:
+      label: 補足 / Additional context

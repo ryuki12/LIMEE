@@ -1,0 +1,14 @@
+changelog:
+  categories:
+    - title: 新機能 / Features
+      labels:
+        - "type: feature"
+    - title: 不具合の修正 / Bug fixes
+      labels:
+        - "type: bug"
+    - title: 文書 / Documentation
+      labels:
+        - "type: docs"
+    - title: その他 / Other changes
+      labels:
+        - "*"
