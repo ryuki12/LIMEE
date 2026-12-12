@@ -7,7 +7,7 @@ use std::cell::{Cell, RefCell};
 use lime_core::InputMode;
 use windows::Win32::Foundation::{E_INVALIDARG, E_POINTER, POINT, RECT};
 use windows::Win32::UI::TextServices::{
-    CLSID_TF_LangBarMgr, GUID_LBI_INPUTMODE, ITfLangBarItem, ITfLangBarItem_Impl,
+    CLSID_TF_LangBarItemMgr, GUID_LBI_INPUTMODE, ITfLangBarItem, ITfLangBarItem_Impl,
     ITfLangBarItemButton, ITfLangBarItemButton_Impl, ITfLangBarItemMgr, ITfLangBarItemSink,
     ITfMenu, ITfSource, ITfSource_Impl, TF_LANGBARITEMINFO, TF_LBI_ICON, TF_LBI_STYLE_BTN_BUTTON,
     TF_LBI_STYLE_SHOWNINTRAY, TF_LBI_TEXT, TF_LBI_TOOLTIP, TfLBIClick,
@@ -168,10 +168,12 @@ pub struct InputModeIndicator {
 
 impl InputModeIndicator {
     pub fn add(mode: InputMode) -> Result<Self> {
+        // Not `CLSID_TF_LangBarMgr`: that class lacks ITfLangBarItemMgr and
+        // always answers E_NOINTERFACE.
         // SAFETY: COM call on interfaces owned by this object; arguments outlive the call.
         let manager: ITfLangBarItemMgr = unsafe {
             windows::Win32::System::Com::CoCreateInstance(
-                &CLSID_TF_LangBarMgr,
+                &CLSID_TF_LangBarItemMgr,
                 None,
                 windows::Win32::System::Com::CLSCTX_INPROC_SERVER,
             )?
@@ -197,6 +199,48 @@ impl InputModeIndicator {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+    use windows::Win32::UI::WindowsAndMessaging::DestroyIcon;
+
+    /// Runs `body` on its own thread inside an STA, as the language bar expects.
+    fn in_sta(body: impl FnOnce() + Send + 'static) {
+        std::thread::spawn(move || {
+            // SAFETY: paired with `CoUninitialize` below on the same thread.
+            unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }
+                .ok()
+                .expect("STA init");
+            body();
+            // SAFETY: balances the successful `CoInitializeEx` above.
+            unsafe { CoUninitialize() };
+        })
+        .join()
+        .expect("STA thread panicked");
+    }
+
+    #[test]
+    fn indicator_registers_updates_and_unregisters() {
+        in_sta(|| {
+            let indicator = InputModeIndicator::add(InputMode::Japanese).expect("add");
+            // SAFETY: COM calls on interfaces owned by this test.
+            let item: ITfLangBarItem =
+                unsafe { indicator.manager.GetItem(&GUID_LBI_INPUTMODE) }.expect("GetItem");
+            let button: ITfLangBarItemButton = item.cast().expect("button");
+            // SAFETY: COM calls on an interface owned by this test.
+            assert_eq!(unsafe { button.GetText() }.expect("text"), "あ");
+            indicator
+                .set_mode(InputMode::Alphanumeric)
+                .expect("set_mode");
+            // SAFETY: as above; the icon is destroyed here because the caller owns it.
+            unsafe {
+                assert_eq!(button.GetText().expect("text"), "A");
+                let icon = button.GetIcon().expect("icon");
+                assert!(!icon.is_invalid());
+                DestroyIcon(icon).expect("destroy icon");
+            }
+            indicator.remove().expect("remove");
+        });
+    }
 
     #[test]
     fn glyphs_follow_the_mode() {
