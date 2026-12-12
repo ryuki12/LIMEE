@@ -40,7 +40,7 @@ jobs:
       # Downloads only. data/build/lime.dict is rebuilt below from data/mozc, because it also
       # depends on lime-core, which this key does not cover.
       - name: Cache the files cargo xtask downloads
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             .tools/libclang
