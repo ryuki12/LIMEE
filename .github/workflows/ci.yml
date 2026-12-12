@@ -29,7 +29,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Installs what rust-toolchain.toml names, with the components the checks below need.
       - name: Install the Rust toolchain
