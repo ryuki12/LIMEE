@@ -44,6 +44,13 @@ fn typed(romaji: &str) -> (Arc<MemoryLearning>, Session) {
     (learning, s)
 }
 
+fn pick(s: &mut Session, surface: &str) {
+    let index = candidates(s).iter().position(|c| c == surface).unwrap();
+    for _ in 0..index {
+        s.handle(Key::Space);
+    }
+}
+
 fn shown(s: &Session) -> Vec<String> {
     s.view().preedit.iter().map(|p| p.text.clone()).collect()
 }
@@ -67,16 +74,16 @@ fn a_particle_at_the_start_is_a_bunsetsu_of_its_own() {
 }
 
 #[test]
-fn space_lists_the_head_replaced_with_the_particle_kept_before_whole_readings() {
+fn space_lists_alternatives_by_how_cheaply_they_fit_in_place() {
     let (_, mut s) = typed("kyouhaame");
     s.handle(Key::Space);
     assert_eq!(
         candidates(&s),
         [
             "今日は",
+            "教派",
             "京は",
             "教は",
-            "教派",
             "kyouha",
             "Kyouha",
             "ｋｙｏｕｈａ",
@@ -99,7 +106,7 @@ fn right_moves_by_bunsetsu() {
 fn choosing_another_head_teaches_the_head_not_the_bunsetsu() {
     let (learning, mut s) = typed("kyouhaame");
     s.handle(Key::Space);
-    s.handle(Key::Space);
+    pick(&mut s, "京は");
     assert_eq!(s.handle(Key::Enter).commit.as_deref(), Some("京は雨"));
     assert_eq!(learning.lookup("きょう").as_deref(), Some("京"));
     assert_eq!(learning.lookup("きょうは"), None);
@@ -109,7 +116,7 @@ fn choosing_another_head_teaches_the_head_not_the_bunsetsu() {
 fn a_learned_head_applies_with_other_particles_too() {
     let (_, mut s) = typed("kyouhaame");
     s.handle(Key::Space);
-    s.handle(Key::Space);
+    pick(&mut s, "京は");
     s.handle(Key::Enter);
     type_str(&mut s, "kyounoame");
     assert_eq!(preedit_text(&s), "京の雨");
@@ -119,10 +126,7 @@ fn a_learned_head_applies_with_other_particles_too() {
 fn a_one_char_head_is_learned_together_with_its_particle() {
     let (learning, mut s) = typed("hagaame");
     s.handle(Key::Space);
-    let index = candidates(&s).iter().position(|c| c == "歯が").unwrap();
-    for _ in 0..index {
-        s.handle(Key::Space);
-    }
+    pick(&mut s, "歯が");
     s.handle(Key::Enter);
     assert_eq!(
         learning.lookup(&bunsetsu_key("はが")).as_deref(),
@@ -138,10 +142,7 @@ fn a_one_char_head_is_learned_together_with_its_particle() {
 fn a_whole_bunsetsu_choice_is_learned_whole() {
     let (learning, mut s) = typed("kyouhaame");
     s.handle(Key::Space);
-    let index = candidates(&s).iter().position(|c| c == "教派").unwrap();
-    for _ in 0..index {
-        s.handle(Key::Space);
-    }
+    pick(&mut s, "教派");
     s.handle(Key::Enter);
     assert_eq!(learning.lookup("きょうは").as_deref(), Some("教派"));
     assert_eq!(learning.lookup("きょう"), None);
@@ -160,7 +161,7 @@ fn a_katakana_choice_is_learned_for_the_whole_bunsetsu() {
 fn forgetting_a_learned_head_brings_back_the_dictionary_choice() {
     let (learning, mut s) = typed("kyouhaame");
     s.handle(Key::Space);
-    s.handle(Key::Space);
+    pick(&mut s, "京は");
     s.handle(Key::Enter);
     type_str(&mut s, "kyouha");
     assert_eq!(preedit_text(&s), "京は");
@@ -172,11 +173,42 @@ fn forgetting_a_learned_head_brings_back_the_dictionary_choice() {
     type_str(&mut s, "kyouha");
     assert_eq!(preedit_text(&s), "今日は");
 }
-fn pick(s: &mut Session, surface: &str) {
-    let index = candidates(s).iter().position(|c| c == surface).unwrap();
-    for _ in 0..index {
-        s.handle(Key::Space);
-    }
+
+const VERB: u16 = 3;
+
+// 汽車 is the cheapest word, but as a verb form it cannot end the input; alternatives are
+// ranked by what they cost where they stand, not by the word alone.
+#[test]
+fn a_cheap_word_that_cannot_stand_there_ranks_below_one_that_can() {
+    let words: [Word; 3] = [
+        ("きしゃ", "記者", NOUN, NOUN, 100),
+        ("きしゃ", "汽車", VERB, VERB, 50),
+        ("きしゃ", "貴社", NOUN, NOUN, 300),
+    ];
+    let links = [(VERB, 0, 5000)];
+    let dict = crate::testing::dict(&words, 4, &links, NOUN);
+    let mut s = Session::new(Arc::new(dict), Arc::new(MemoryLearning::default()));
+    type_str(&mut s, "kisha");
+    s.handle(Key::Space);
+    assert_eq!(candidates(&s)[..3], ["記者", "貴社", "汽車"]);
+}
+
+#[test]
+fn the_neighbours_of_a_bunsetsu_count_too() {
+    let words: [Word; 4] = [
+        ("きしゃ", "記者", NOUN, NOUN, 100),
+        ("きしゃ", "汽車", VERB, VERB, 50),
+        ("きしゃ", "貴社", NOUN, NOUN, 300),
+        ("が", "が", PARTICLE, PARTICLE, 100),
+    ];
+    // A verb form may be followed by が but not by the end of the input.
+    let links = [(VERB, 0, 5000), (NOUN, PARTICLE, 900), (VERB, PARTICLE, 0)];
+    let kinds = [(PARTICLE, PosKind::Attached)];
+    let dict = dict_with_kinds(&words, 4, &links, NOUN, &kinds);
+    let mut s = Session::new(Arc::new(dict), Arc::new(MemoryLearning::default()));
+    type_str(&mut s, "kishaga");
+    s.handle(Key::Space);
+    assert_eq!(candidates(&s)[..3], ["汽車が", "記者が", "貴社が"]);
 }
 
 /// A session that has just committed 歯が (or another choice) for はが.

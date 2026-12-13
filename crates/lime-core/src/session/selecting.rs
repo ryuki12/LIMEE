@@ -1,7 +1,7 @@
 //! Candidate selection after Space: one focused segment, its candidate list, and the
 //! segments around it.
 
-use crate::converter::Segment;
+use crate::converter::{BOUNDARY_POS, Segment};
 use crate::learning::raw_input_key;
 
 use super::candidates;
@@ -18,13 +18,19 @@ const PAGE_SIZE: usize = 9;
 struct Chosen {
     reading: String,
     surface: String,
+    /// Left id of the first word and right id of the last, for costs against neighbours.
+    left_id: u16,
+    right_id: u16,
     /// The user selected a candidate for this segment; only these are learned.
     picked: bool,
 }
 
 impl Chosen {
     fn from_converted(segment: Segment) -> Chosen {
+        let first = segment.words.first();
         Chosen {
+            left_id: first.map_or(BOUNDARY_POS, |w| w.left_id),
+            right_id: segment.words.last().map_or(BOUNDARY_POS, |w| w.right_id),
             reading: segment.reading,
             surface: segment.surface,
             picked: false,
@@ -70,7 +76,19 @@ impl Selecting {
     ) -> Selecting {
         let raw = raw_of(&typed, &segments, focus);
         let focused = &segments[focus];
-        let list = candidates::build(ctx, &focused.reading, &focused.surface, raw.as_deref());
+        let neighbors = candidates::Neighbors {
+            before: focus
+                .checked_sub(1)
+                .map_or(BOUNDARY_POS, |i| segments[i].right_id),
+            after: segments.get(focus + 1).map_or(BOUNDARY_POS, |c| c.left_id),
+        };
+        let list = candidates::build(
+            ctx,
+            &focused.reading,
+            &focused.surface,
+            raw.as_deref(),
+            neighbors,
+        );
         Selecting {
             live,
             typed,

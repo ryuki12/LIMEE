@@ -108,6 +108,69 @@ fn forgetting_restores_the_dictionary_choice() {
     type_str(&mut again, "kishano");
     assert_ne!(shown(&again), "貴社の");
 }
+
+fn position(items: &[String], surface: &str) -> usize {
+    items
+        .iter()
+        .position(|c| c == surface)
+        .unwrap_or_else(|| panic!("{surface} is not in {items:?}"))
+}
+
+#[test]
+fn the_shown_text_is_first_and_the_rest_follows_by_cost_in_place() {
+    let items = candidates(&selecting(Arc::new(Memory::default()), "kan"));
+    assert_eq!(items[0], "感");
+    assert!(position(&items, "間") < position(&items, "澗"), "{items:?}");
+}
+
+#[test]
+fn words_that_cannot_end_a_sentence_rank_below_real_words() {
+    let items = candidates(&selecting(Arc::new(Memory::default()), "kisha"));
+    assert_eq!(items[0], "記者");
+    for odd in ["帰しゃ", "期しゃ"] {
+        assert!(
+            position(&items, "汽車") < position(&items, odd),
+            "{items:?}"
+        );
+        assert!(
+            position(&items, "帰社") < position(&items, odd),
+            "{items:?}"
+        );
+    }
+}
+
+#[test]
+fn a_bunsetsu_with_a_particle_offers_other_heads_with_it() {
+    let items = candidates(&selecting(Arc::new(Memory::default()), "kyouhaamedesu"));
+    assert_eq!(items[0], "今日は");
+    assert!(items.contains(&"教は".to_string()), "{items:?}");
+    assert!(items.contains(&"キョウハ".to_string()), "{items:?}");
+}
+
+#[test]
+fn the_dictionary_words_of_the_reading_are_still_there() {
+    let items = candidates(&selecting(Arc::new(Memory::default()), "kyouhaamedesu"));
+    assert!(items.contains(&"教派".to_string()), "{items:?}");
+}
+
+#[test]
+fn a_reading_with_hundreds_of_words_stays_bounded() {
+    let items = candidates(&selecting(Arc::new(Memory::default()), "kouji"));
+    assert!(items.len() < 320, "{}", items.len());
+}
+
+#[test]
+fn symbols_typed_mid_sentence_are_bunsetsu_of_their_own() {
+    assert_eq!(bunsetsu("kyouhaame?"), ["今日は", "雨", "？"]);
+    assert_eq!(bunsetsu("ame/kaze"), ["雨", "・", "風"]);
+    assert_eq!(bunsetsu("ame'kaze"), ["雨", "’", "風"]);
+}
+
+#[test]
+fn nothing_attaches_to_a_closing_bracket() {
+    assert_eq!(bunsetsu("[kyou]haame"), ["「", "今日", "」", "は", "雨"]);
+}
+
 fn learned(romaji: &str, choice: &str) -> Arc<Memory> {
     let learning = Arc::new(Memory::default());
     let mut s = selecting(learning.clone(), romaji);
