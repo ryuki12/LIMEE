@@ -1,5 +1,5 @@
 <!--
-PR タイトルは Conventional Commits の形にしてください（例: fix(romaji): turn nn into ん at once）。
+PR タイトルは Conventional Commits の形にしてください（例: fix(romaji): nn を打った瞬間に「ん」にする）。
 squash マージでは、タイトルが main のコミットの 1 行目に、この本文がコミットの本文になります。
 日本語でも英語でも構いません。作業中は Draft PR にしてください。
 -->

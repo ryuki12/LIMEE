@@ -121,7 +121,7 @@ TSF の DLL は実機での動作が未検証の部分が多く、不具合が�
 
 - `type` は `feat`、`fix`、`docs`、`refactor`、`perf`、`test`、`chore`、`ci` のどれかです。
 - `scope` は省略できます。
-- 説明の部分は日本語でも構いません。例: `fix(romaji): turn nn into ん at once`
+- 説明の部分は日本語でも構いません。例: `fix(romaji): nn を打った瞬間に「ん」にする`
 
 ### 本文
 
