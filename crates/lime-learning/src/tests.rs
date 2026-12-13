@@ -1,12 +1,11 @@
 use std::fs;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use lime_core::Learning;
 use tempfile::TempDir;
 
 use crate::SqliteLearning;
-use crate::store::REFRESH_INTERVAL;
 
 fn db_path(dir: &TempDir) -> PathBuf {
     dir.path().join("learning.db")
@@ -76,14 +75,27 @@ fn forget_keeps_a_different_surface_for_the_same_reading() {
 }
 
 #[test]
-fn lookups_look_at_the_file_at_most_once_per_interval() {
+fn lookups_do_not_look_at_the_file_again_within_the_interval() {
     let dir = TempDir::new().unwrap();
     let path = db_path(&dir);
-    let a = SqliteLearning::open(&path).unwrap();
-    let b = SqliteLearning::open(&path).unwrap();
+    let a = SqliteLearning::open_with(&path, Duration::from_secs(3600)).unwrap();
+    let b = SqliteLearning::open_with(&path, Duration::ZERO).unwrap();
     b.record("きしゃ", "貴社");
     assert_eq!(a.lookup("きしゃ"), None);
-    std::thread::sleep(REFRESH_INTERVAL + Duration::from_millis(50));
+}
+
+#[test]
+fn lookups_look_at_the_file_again_once_the_interval_has_passed() {
+    let dir = TempDir::new().unwrap();
+    let path = db_path(&dir);
+    let a = SqliteLearning::open_with(&path, Duration::from_millis(10)).unwrap();
+    let b = SqliteLearning::open_with(&path, Duration::ZERO).unwrap();
+    b.record("きしゃ", "貴社");
+    // Waits only until the choice shows up, so a slow machine cannot make this flaky.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while a.lookup("きしゃ").is_none() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert_eq!(a.lookup("きしゃ").as_deref(), Some("貴社"));
 }
 

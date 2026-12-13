@@ -12,7 +12,7 @@ use crate::Error;
 /// A keystroke must never wait long for another process holding the write lock.
 const BUSY_TIMEOUT: Duration = Duration::from_millis(50);
 /// How often a lookup may look at the file; a choice made in another app shows up within this.
-pub(crate) const REFRESH_INTERVAL: Duration = Duration::from_millis(200);
+const REFRESH_INTERVAL: Duration = Duration::from_millis(200);
 const APP_DIR: &str = "LIMEE";
 const DB_FILE: &str = "learning.db";
 
