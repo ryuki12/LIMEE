@@ -38,6 +38,9 @@ const CATEGORIES: [GUID; 4] = [
     GUID_TFCAT_TIPCAP_SYSTRAYSUPPORT,
 ];
 
+/// The profile icon is the first icon resource of the DLL, as Microsoft IME does.
+const PROFILE_ICON_INDEX: u32 = 0;
+
 /// Long enough for any path Windows loads a DLL from; truncation is an error.
 const PATH_BUFFER_LEN: usize = 32 * 1024;
 
@@ -143,19 +146,19 @@ fn write_com_registration(dll_path: &str) -> Result<()> {
     server.set_string(Some("ThreadingModel"), "Apartment")
 }
 
-fn register_profile() -> Result<()> {
+fn register_profile(icon_file: &str) -> Result<()> {
     let profiles: ITfInputProcessorProfileMgr =
         unsafe { CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER)? };
     let description: Vec<u16> = SERVICE_NAME.encode_utf16().collect();
-    // No icon resource yet: an empty icon file name selects the default icon.
+    let icon_file: Vec<u16> = icon_file.encode_utf16().collect();
     unsafe {
         profiles.RegisterProfile(
             &CLSID_LIME,
             LANGID_JAPANESE,
             &GUID_LIME_PROFILE,
             &description,
-            &[],
-            0,
+            &icon_file,
+            PROFILE_ICON_INDEX,
             HKL::default(),
             0,
             true,
@@ -177,7 +180,7 @@ pub fn register_server() -> Result<()> {
     let dll_path = module_path()?;
     let _apartment = ComApartment::enter()?;
     write_com_registration(&dll_path)?;
-    register_profile()?;
+    register_profile(&dll_path)?;
     register_categories()
 }
 
@@ -235,6 +238,28 @@ mod tests {
             [b'L', 0, b'I', 0, b'M', 0, b'E', 0, 0, 0]
         );
         assert_eq!(to_reg_sz_bytes(""), [0, 0]);
+    }
+
+    /// Icon file names registered with TSF are resolved by the shell, so the
+    /// binary itself must carry the icon; the test executable gets the same
+    /// resource as the DLL.
+    #[test]
+    fn module_carries_profile_icon() {
+        use windows::Win32::UI::Shell::ExtractIconExW;
+        use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, HICON};
+
+        let mut buffer = vec![0u16; PATH_BUFFER_LEN];
+        let len = unsafe { GetModuleFileNameW(None, &mut buffer) } as usize;
+        assert!(len > 0 && len < buffer.len());
+        buffer[len] = 0;
+        let path = windows::core::PCWSTR(buffer.as_ptr());
+
+        let mut small = HICON::default();
+        let extracted =
+            unsafe { ExtractIconExW(path, PROFILE_ICON_INDEX as i32, None, Some(&mut small), 1) };
+        assert_eq!(extracted, 1, "no icon resource {PROFILE_ICON_INDEX}");
+        // SAFETY: `small` was just returned by ExtractIconExW and is owned here.
+        unsafe { DestroyIcon(small).unwrap() };
     }
 
     #[test]

@@ -1,0 +1,2 @@
+// Resource ID 1 is the lowest, so it is icon index 0 of the module.
+1 ICON "../assets/limee.ico"
