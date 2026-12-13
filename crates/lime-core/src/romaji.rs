@@ -134,8 +134,61 @@ impl RomajiConverter {
 }
 
 #[cfg(test)]
+#[path = "romaji_official_table.rs"]
+mod official_table;
+
+#[cfg(test)]
 mod tests {
+    use super::official_table::OFFICIAL;
     use super::*;
+
+    /// Entries kept although the MS-IME 2000 chart lacks them: the current IME
+    /// accepts the `kw` row, and `xtsu`, `wyi`, `wye` and punctuation were here first.
+    const EXTRAS: &[&str] = &[
+        "kwa", "kwi", "kwu", "kwe", "kwo", "xtsu", "wyi", "wye", "-", ",", ".",
+    ];
+
+    fn official_pairs() -> Vec<(&'static str, &'static str)> {
+        OFFICIAL
+            .iter()
+            .flat_map(|(kana, keys)| keys.split(' ').map(move |k| (k, *kana)))
+            .collect()
+    }
+
+    #[test]
+    fn every_official_spelling_converts() {
+        for (romaji, kana) in official_pairs() {
+            assert_eq!(typed_kana(romaji), kana, "{romaji}");
+        }
+    }
+
+    #[test]
+    fn table_has_only_official_spellings_and_known_extras() {
+        let official: Vec<&str> = official_pairs().iter().map(|(k, _)| *k).collect();
+        for (key, _) in TABLE {
+            assert!(
+                official.contains(key) || EXTRAS.contains(key),
+                "{key} is not in the official table"
+            );
+        }
+    }
+
+    #[test]
+    fn kw_row_converts() {
+        assert_eq!(typed_kana("kwa"), "くぁ");
+        assert_eq!(typed_kana("kwi"), "くぃ");
+        assert_eq!(typed_kana("kwu"), "くぅ");
+        assert_eq!(typed_kana("kwe"), "くぇ");
+        assert_eq!(typed_kana("kwo"), "くぉ");
+    }
+
+    #[test]
+    fn sokuon_still_works_with_new_spellings() {
+        assert_eq!(typed_kana("cca"), "っか");
+        assert_eq!(typed_kana("qqu"), "っく");
+        assert_eq!(typed_kana("matchi"), "まっち");
+        assert_eq!(typed_kana("ffyu"), "っふゅ");
+    }
 
     fn type_all(s: &str) -> RomajiConverter {
         let mut r = RomajiConverter::new();
