@@ -169,6 +169,18 @@ pub fn route(vk: u32, mods: Modifiers, ctx: KeyContext) -> Route {
     }
 }
 
+/// The route for any key in a field where the IME stays out of the way (a
+/// password box, a disabled keyboard): nothing is handled, but text already
+/// on screen is settled so it does not linger or follow the user to the next
+/// field.
+pub fn quiet_route(ctx: KeyContext) -> Route {
+    if ctx.composing {
+        Route::FinalizeAndPass
+    } else {
+        Route::Pass
+    }
+}
+
 /// Whether `OnTestKeyDown` reports the key as eaten.
 pub fn is_eaten(route: Route, ctx: KeyContext) -> bool {
     match route {
@@ -428,5 +440,14 @@ mod tests {
         assert!(!is_eaten(shifted_alnum, IDLE_EN));
         let tab_idle = route(0x09, NONE, IDLE_JA);
         assert!(!is_eaten(tab_idle, IDLE_JA));
+    }
+
+    #[test]
+    fn an_inert_field_takes_no_key_unless_a_composition_must_be_settled() {
+        assert_eq!(quiet_route(IDLE_JA), Route::Pass);
+        assert_eq!(quiet_route(IDLE_EN), Route::Pass);
+        assert_eq!(quiet_route(TYPING), Route::FinalizeAndPass);
+        assert!(!is_eaten(quiet_route(IDLE_JA), IDLE_JA));
+        assert!(is_eaten(quiet_route(TYPING), TYPING));
     }
 }

@@ -14,6 +14,7 @@ pub mod edit_session;
 pub mod factory;
 pub mod guard;
 pub mod guids;
+pub mod input_field;
 pub mod keys;
 pub mod lang_bar;
 pub mod mode_icon;

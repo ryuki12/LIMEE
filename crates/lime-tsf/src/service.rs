@@ -20,7 +20,8 @@ use crate::display_attr::{AttrAtoms, AttributeEnum, attribute_info};
 use crate::dll::ObjectGuard;
 use crate::edit_session::{EditOp, request};
 use crate::guard::{guard_key, guard_recovering};
-use crate::keys::{KeyContext, Modifiers, Route, is_eaten, route};
+use crate::input_field::{FieldCache, keyboard_off, read_secret};
+use crate::keys::{KeyContext, Modifiers, Route, is_eaten, quiet_route, route};
 use crate::lang_bar::InputModeIndicator;
 use crate::state::{Shared, StaOnly};
 
@@ -40,6 +41,7 @@ pub struct LimeTextService {
     _guard: ObjectGuard,
     shared: StaOnly<Rc<Shared>>,
     activation: StaOnly<RefCell<Option<Activation>>>,
+    field: StaOnly<RefCell<FieldCache>>,
 }
 
 impl LimeTextService {
@@ -48,6 +50,7 @@ impl LimeTextService {
             _guard: ObjectGuard::new(),
             shared: StaOnly(Rc::new(Shared::default())),
             activation: StaOnly(RefCell::new(None)),
+            field: StaOnly(RefCell::new(FieldCache::default())),
         }
     }
 }
@@ -133,6 +136,46 @@ impl LimeTextService_Impl {
         }
     }
 
+    /// Whether the IME must stay out of the field `context` shows: the keyboard
+    /// is switched off there, or it takes a password or PIN. The input scope
+    /// needs an edit session, so it is cached; see `FieldCache` for when it is
+    /// read again.
+    fn field_is_inert(&self, context: &ITfContext, composing: bool) -> bool {
+        if keyboard_off(context) {
+            return true;
+        }
+        let cached = self.field.borrow().lookup(context, composing);
+        if let Some(secret) = cached {
+            return secret;
+        }
+        let Ok(client_id) = self.client_id() else {
+            return false;
+        };
+        match read_secret(context, client_id) {
+            Some(secret) => {
+                self.field.borrow_mut().store(context, secret);
+                secret
+            }
+            None => {
+                self.field.borrow_mut().clear();
+                false
+            }
+        }
+    }
+
+    /// The one decision `OnTestKeyDown` and `OnKeyDown` share. The field is
+    /// only looked at for a key the IME would take: any other key reaches the
+    /// application whatever the field is.
+    fn route_key(&self, pic: &Ref<ITfContext>, vk: u32) -> (Route, KeyContext) {
+        let ctx = self.key_context();
+        let route = route(vk, read_modifiers(), ctx);
+        let inert = is_eaten(route, ctx)
+            && pic
+                .ok()
+                .is_ok_and(|context| self.field_is_inert(context, ctx.composing));
+        (if inert { quiet_route(ctx) } else { route }, ctx)
+    }
+
     /// Takes the session's current view as the one on screen and shows its mode.
     fn adopt_view(&self) -> lime_core::View {
         let view = self.shared.session.borrow().view();
@@ -173,6 +216,22 @@ impl LimeTextService_Impl {
         ended
     }
 
+    /// Finalizes in the context the composition lives in, which is not the
+    /// key's once the focus has moved on; `fallback` serves when there is none.
+    fn finalize_active(&self, fallback: Option<&ITfContext>) -> Result<()> {
+        // Cloned so no borrow is held across the COM call.
+        let home = self
+            .shared
+            .composition
+            .borrow()
+            .as_ref()
+            .map(|active| active.context.clone());
+        match home.as_ref().or(fallback) {
+            Some(context) => self.finalize(context),
+            None => Ok(()),
+        }
+    }
+
     fn forget_composition(&self) {
         *self.shared.composition.borrow_mut() = None;
         self.shared.session.borrow_mut().reset();
@@ -188,12 +247,9 @@ impl ITfTextInputProcessor_Impl for LimeTextService_Impl {
 
     fn Deactivate(&self) -> Result<()> {
         self.guarded(|| {
-            let active = self.shared.composition.borrow().clone();
-            let committed = match active {
-                Some(active) => self.finalize(&active.context),
-                None => Ok(()),
-            };
+            let committed = self.finalize_active(None);
             self.shared.hide_candidates();
+            self.field.borrow_mut().clear();
             self.shared.ui_elements.borrow_mut().attach(None);
             let removed = match self.shared.indicator.borrow_mut().take() {
                 Some(indicator) => indicator.remove(),
@@ -221,15 +277,10 @@ impl ITfKeyEventSink_Impl for LimeTextService_Impl {
         self.guarded(|| Ok(()))
     }
 
-    fn OnTestKeyDown(
-        &self,
-        _pic: Ref<ITfContext>,
-        wparam: WPARAM,
-        _lparam: LPARAM,
-    ) -> Result<BOOL> {
+    fn OnTestKeyDown(&self, pic: Ref<ITfContext>, wparam: WPARAM, _lparam: LPARAM) -> Result<BOOL> {
         self.guarded_key(|| {
-            let ctx = self.key_context();
-            Ok(is_eaten(route(wparam.0 as u32, read_modifiers(), ctx), ctx).into())
+            let (route, ctx) = self.route_key(&pic, wparam.0 as u32);
+            Ok(is_eaten(route, ctx).into())
         })
     }
 
@@ -240,20 +291,18 @@ impl ITfKeyEventSink_Impl for LimeTextService_Impl {
     }
 
     fn OnKeyDown(&self, pic: Ref<ITfContext>, wparam: WPARAM, _lparam: LPARAM) -> Result<BOOL> {
-        self.guarded_key(
-            || match route(wparam.0 as u32, read_modifiers(), self.key_context()) {
-                Route::Handle(key) => {
-                    let context = pic.ok().map_err(|_| E_POINTER)?;
-                    Ok(self.handle(context, key)?.into())
-                }
-                Route::FinalizeAndPass => {
-                    let context = pic.ok().map_err(|_| E_POINTER)?;
-                    self.finalize(context)?;
-                    Ok(false.into())
-                }
-                Route::Pass => Ok(false.into()),
-            },
-        )
+        self.guarded_key(|| match self.route_key(&pic, wparam.0 as u32).0 {
+            Route::Handle(key) => {
+                let context = pic.ok().map_err(|_| E_POINTER)?;
+                Ok(self.handle(context, key)?.into())
+            }
+            Route::FinalizeAndPass => {
+                let context = pic.ok().map_err(|_| E_POINTER)?;
+                self.finalize_active(Some(context))?;
+                Ok(false.into())
+            }
+            Route::Pass => Ok(false.into()),
+        })
     }
 
     fn OnKeyUp(&self, _pic: Ref<ITfContext>, _wparam: WPARAM, _lparam: LPARAM) -> Result<BOOL> {
