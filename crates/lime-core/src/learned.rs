@@ -11,6 +11,10 @@ const MAX_SPAN_CHARS: usize = 20;
 /// enough to outweigh any dictionary cost or connection cost difference.
 const BONUS_PER_CHAR: i32 = 8_000;
 
+/// Readings of this many chars or fewer are learned only as the whole input. Inside a
+/// sentence a one-char reading such as a particle would otherwise be rewritten everywhere.
+const WHOLE_INPUT_ONLY_CHARS: usize = 1;
+
 pub(crate) struct Hit {
     /// Reading length in bytes.
     pub len: usize,
@@ -28,11 +32,16 @@ impl Learned {
 
     pub fn at(learning: &dyn Learning, kana: &str, start: usize) -> Learned {
         let rest = &kana[start..];
+        let is_whole_input =
+            kana.chars().take(WHOLE_INPUT_ONLY_CHARS + 1).count() <= WHOLE_INPUT_ONLY_CHARS;
         let hits = rest
             .char_indices()
             .take(MAX_SPAN_CHARS)
             .enumerate()
             .filter_map(|(chars_before, (offset, c))| {
+                if chars_before < WHOLE_INPUT_ONLY_CHARS && !is_whole_input {
+                    return None;
+                }
                 let len = offset + c.len_utf8();
                 let surface = learning.lookup(&rest[..len])?;
                 Some(Hit {
