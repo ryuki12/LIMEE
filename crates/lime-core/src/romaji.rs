@@ -140,41 +140,40 @@ impl RomajiConverter {
 }
 
 #[cfg(test)]
-#[path = "romaji_official_table.rs"]
-mod official_table;
+#[path = "romaji_ms_ime_table.rs"]
+mod ms_ime_table;
 
 #[cfg(test)]
 mod tests {
-    use super::official_table::OFFICIAL;
+    use super::ms_ime_table::MS_IME;
     use super::*;
 
-    /// Entries kept although the MS-IME 2000 chart lacks them: the current IME
-    /// accepts the `kw` row, and `xtsu`, `wyi`, `wye` and punctuation were here first.
+    /// Entries LIMEE accepts although the MS-IME 2000 chart lacks them.
     const EXTRAS: &[&str] = &[
         "kwa", "kwi", "kwu", "kwe", "kwo", "xtsu", "wyi", "wye", "-", ",", ".",
     ];
 
-    fn official_pairs() -> Vec<(&'static str, &'static str)> {
-        OFFICIAL
+    fn ms_ime_pairs() -> Vec<(&'static str, &'static str)> {
+        MS_IME
             .iter()
             .flat_map(|(kana, keys)| keys.split(' ').map(move |k| (k, *kana)))
             .collect()
     }
 
     #[test]
-    fn every_official_spelling_converts() {
-        for (romaji, kana) in official_pairs() {
+    fn every_ms_ime_spelling_converts() {
+        for (romaji, kana) in ms_ime_pairs() {
             assert_eq!(typed_kana(romaji), kana, "{romaji}");
         }
     }
 
     #[test]
-    fn table_has_only_official_spellings_and_known_extras() {
-        let official: Vec<&str> = official_pairs().iter().map(|(k, _)| *k).collect();
+    fn table_has_only_ms_ime_spellings_and_known_extras() {
+        let chart: Vec<&str> = ms_ime_pairs().iter().map(|(k, _)| *k).collect();
         for (key, _) in TABLE {
             assert!(
-                official.contains(key) || EXTRAS.contains(key),
-                "{key} is not in the official table"
+                chart.contains(key) || EXTRAS.contains(key),
+                "{key} is not in the MS-IME chart"
             );
         }
     }

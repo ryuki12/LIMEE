@@ -1,8 +1,8 @@
-//! Microsoft IME romaji table (MS-IME 2000 chart, the same rows the
-//! current IME still honours), one `(kana, spellings)` entry per kana.
+//! Romaji chart of MS-IME 2000, one `(kana, spellings)` entry per kana. Not Microsoft's
+//! current chart: no text version of that was found, so later changes may be missing.
 
 #[rustfmt::skip]
-pub(super) const OFFICIAL: &[(&str, &str)] = &[
+pub(super) const MS_IME: &[(&str, &str)] = &[
     ("あ", "a"), ("い", "i yi"), ("う", "u wu whu"), ("え", "e"), ("お", "o"),
     ("ぁ", "la xa"), ("ぃ", "li xi lyi xyi"), ("ぅ", "lu xu"), ("ぇ", "le xe lye xye"), ("ぉ", "lo xo"),
     ("いぇ", "ye"), ("うぁ", "wha"), ("うぃ", "wi whi"), ("うぇ", "we whe"), ("うぉ", "who"),
