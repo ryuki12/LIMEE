@@ -29,6 +29,11 @@ pub enum Key {
     /// A printable character typed without Ctrl or Alt: romaji letters, digits and the
     /// ASCII symbols the keyboard layout produces.
     Char(char),
+    /// A numeric keypad key (`0` to `9`, `+ - * / .`). Always the character as typed.
+    Numpad(char),
+    /// A key with no meaning while composing (Delete, Home, End, ...) that must not
+    /// reach the application either.
+    NoOp,
     Backspace,
     Enter,
     Escape,

@@ -225,7 +225,9 @@ pub(super) fn on_key(sel: Selecting, key: Key, ctx: &Ctx) -> Step {
     match key {
         Key::Space | Key::Henkan | Key::Down => next(sel.step(true)),
         Key::ShiftSpace | Key::Up => next(sel.step(false)),
-        Key::Char(c @ '1'..='9') => next(sel.pick_on_page(c as usize - '0' as usize)),
+        Key::Char(c @ '1'..='9') | Key::Numpad(c @ '1'..='9') => {
+            next(sel.pick_on_page(c as usize - '0' as usize))
+        }
         Key::Left => next(sel.move_focus(false, ctx)),
         Key::Right => next(sel.move_focus(true, ctx)),
         Key::ShiftLeft => next(sel.resize(Resize::Shrink, ctx)),
@@ -234,6 +236,7 @@ pub(super) fn on_key(sel: Selecting, key: Key, ctx: &Ctx) -> Step {
         Key::Enter => Step::commit(State::Idle, sel.commit(ctx)),
         Key::Escape | Key::Backspace => Step::consumed(State::Live(sel.live)),
         Key::Char(c) => commit_then_type(sel, c, ctx),
+        Key::Numpad(_) => commit_and_pass(sel, ctx),
         _ => next(sel),
     }
 }
@@ -243,12 +246,21 @@ fn commit_then_type(sel: Selecting, c: char, ctx: &Ctx) -> Step {
     let text = sel.commit(ctx);
     match Live::start_if_allowed(c, ctx) {
         Some(live) => Step::commit(State::Live(live), text),
-        None => Step {
-            state: State::Idle,
-            reaction: Reaction {
-                consumed: false,
-                commit: Some(text),
-            },
+        None => passed_after_commit(text),
+    }
+}
+
+/// Commits everything and hands the key to the application, as idle would take it.
+fn commit_and_pass(sel: Selecting, ctx: &Ctx) -> Step {
+    passed_after_commit(sel.commit(ctx))
+}
+
+fn passed_after_commit(text: String) -> Step {
+    Step {
+        state: State::Idle,
+        reaction: Reaction {
+            consumed: false,
+            commit: Some(text),
         },
     }
 }

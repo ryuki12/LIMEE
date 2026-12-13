@@ -76,6 +76,13 @@ impl Live {
         self.reconvert(ctx)
     }
 
+    /// A keypad key: the character as typed, never a romaji symbol (`.` is not 。).
+    fn typed_literal(mut self, c: char, ctx: &Ctx) -> Live {
+        self.push_literal(c, c, Run::Romaji);
+        self.rendering = Rendering::Converted;
+        self.reconvert(ctx)
+    }
+
     /// The full-width form of `c`, unless the romaji table takes it: a lone `n` makes
     /// an apostrophe the separator in `kan'i`.
     fn symbol_form(&self, c: char) -> Option<char> {
@@ -260,6 +267,7 @@ impl Live {
 pub(super) fn on_key(live: Live, key: Key, ctx: &Ctx) -> Step {
     match key {
         Key::Char(c) if accepts(c) => Step::consumed(State::Live(live.typed(c, ctx))),
+        Key::Numpad(c) => Step::consumed(State::Live(live.typed_literal(c, ctx))),
         Key::Char(_) => {
             let text = live.commit_text(ctx);
             Step {

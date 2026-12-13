@@ -147,3 +147,71 @@ fn digits_are_still_half_width_and_left_alone_while_idle() {
     assert_eq!(preedit_text(&s), "今日3");
     assert!(!session().handle(Key::Char('3')).consumed);
 }
+
+#[test]
+fn the_keypad_types_half_width_characters_while_composing() {
+    let mut s = composing("kyou");
+    for c in ['.', '/', '+', '-', '*', '7'] {
+        assert!(s.handle(Key::Numpad(c)).consumed, "{c:?}");
+    }
+    assert_eq!(preedit_text(&s), "今日./+-*7");
+    type_str(&mut s, "ha");
+    assert_eq!(preedit_text(&s), "今日./+-*7は");
+}
+
+#[test]
+fn keypad_characters_count_as_typed_keystrokes() {
+    let mut s = composing("ka");
+    s.handle(Key::Numpad('.'));
+    s.handle(Key::Function(FunctionKey::HalfAlphanumeric));
+    assert_eq!(preedit_text(&s), "ka.");
+}
+
+#[test]
+fn the_keypad_is_left_to_the_application_while_idle() {
+    for c in ['0', '5', '9', '+', '-', '*', '/', '.'] {
+        let mut s = session();
+        let reaction = s.handle(Key::Numpad(c));
+        assert!(!reaction.consumed, "{c:?}");
+        assert_eq!(reaction.commit, None);
+    }
+}
+
+#[test]
+fn keypad_digits_pick_candidates_like_the_number_row() {
+    let mut s = selecting("kisha");
+    s.handle(Key::Numpad('3'));
+    assert_eq!((selected(&s), preedit_text(&s).as_str()), (2, "汽車"));
+}
+
+#[test]
+fn other_keypad_keys_commit_the_selection_and_pass() {
+    for c in ['0', '+', '.'] {
+        let mut s = selecting("kisha");
+        let reaction = s.handle(Key::Numpad(c));
+        assert!(!reaction.consumed, "{c:?}");
+        assert_eq!(reaction.commit.as_deref(), Some("記者"));
+        assert!(s.view().preedit.is_empty());
+    }
+}
+
+#[test]
+fn no_op_keys_do_nothing_while_composing_and_pass_while_idle() {
+    let reaction = session().handle(Key::NoOp);
+    assert!(!reaction.consumed);
+    assert_eq!(reaction.commit, None);
+
+    let mut s = composing("kyou");
+    let before = s.view();
+    let reaction = s.handle(Key::NoOp);
+    assert!(reaction.consumed);
+    assert_eq!(reaction.commit, None);
+    assert_eq!(s.view(), before);
+
+    let mut s = selecting("kisha");
+    let before = s.view();
+    let reaction = s.handle(Key::NoOp);
+    assert!(reaction.consumed);
+    assert_eq!(reaction.commit, None);
+    assert_eq!(s.view(), before);
+}

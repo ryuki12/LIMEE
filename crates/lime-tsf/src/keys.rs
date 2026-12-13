@@ -17,15 +17,27 @@ const VK_ESCAPE: u32 = 0x1B;
 const VK_CONVERT: u32 = 0x1C;
 const VK_NONCONVERT: u32 = 0x1D;
 const VK_SPACE: u32 = 0x20;
+const VK_PRIOR: u32 = 0x21;
+const VK_NEXT: u32 = 0x22;
+const VK_END: u32 = 0x23;
+const VK_HOME: u32 = 0x24;
 const VK_LEFT: u32 = 0x25;
 const VK_UP: u32 = 0x26;
 const VK_RIGHT: u32 = 0x27;
 const VK_DOWN: u32 = 0x28;
+const VK_INSERT: u32 = 0x2D;
 const VK_DELETE: u32 = 0x2E;
 const VK_0: u32 = 0x30;
 const VK_9: u32 = 0x39;
 const VK_A: u32 = 0x41;
 const VK_Z: u32 = 0x5A;
+const VK_NUMPAD0: u32 = 0x60;
+const VK_NUMPAD9: u32 = 0x69;
+const VK_MULTIPLY: u32 = 0x6A;
+const VK_ADD: u32 = 0x6B;
+const VK_SUBTRACT: u32 = 0x6D;
+const VK_DECIMAL: u32 = 0x6E;
+const VK_DIVIDE: u32 = 0x6F;
 const VK_F6: u32 = 0x75;
 const VK_F7: u32 = 0x76;
 const VK_F8: u32 = 0x77;
@@ -123,9 +135,43 @@ fn plain_key(vk: u32) -> Option<Key> {
     }
 }
 
+/// A keypad key is the character it shows, whatever the layout says: `.` there is a
+/// period, not 。.
+fn numpad_char(vk: u32) -> Option<char> {
+    match vk {
+        VK_NUMPAD0..=VK_NUMPAD9 => char::from_u32(vk - VK_NUMPAD0 + u32::from('0')),
+        VK_MULTIPLY => Some('*'),
+        VK_ADD => Some('+'),
+        VK_SUBTRACT => Some('-'),
+        VK_DECIMAL => Some('.'),
+        VK_DIVIDE => Some('/'),
+        _ => None,
+    }
+}
+
+/// Keys that move or delete around a caret. LIMEE's caret is always at the end,
+/// so they mean nothing, and the application must not act on them either.
+fn is_caret_key(vk: u32) -> bool {
+    matches!(
+        vk,
+        VK_PRIOR | VK_NEXT | VK_END | VK_HOME | VK_INSERT | VK_DELETE
+    )
+}
+
 /// The symbol the keyboard layout gave the key, if it is one the session knows.
 fn symbol_key(typed: Option<char>) -> Option<Key> {
     typed.filter(char::is_ascii_punctuation).map(Key::Char)
+}
+
+/// Keys that mean the same with or without Shift (apart from what Shift types).
+fn shared_key(vk: u32, typed: Option<char>) -> Option<Key> {
+    if let Some(c) = numpad_char(vk) {
+        return Some(Key::Numpad(c));
+    }
+    if is_caret_key(vk) {
+        return Some(Key::NoOp);
+    }
+    symbol_key(typed)
 }
 
 /// Resolves a virtual key and the modifiers into a session key. `typed` is the
@@ -135,15 +181,21 @@ fn symbol_key(typed: Option<char>) -> Option<Key> {
 /// IME defines.
 pub fn translate(vk: u32, mods: Modifiers, typed: Option<char>) -> Option<Key> {
     match (mods.ctrl, mods.alt, mods.shift) {
-        (false, false, false) => plain_key(vk).or_else(|| symbol_key(typed)),
+        (false, false, false) => plain_key(vk).or_else(|| shared_key(vk, typed)),
         (false, false, true) => match vk {
             VK_A..=VK_Z => char_for_key(vk).map(|c| Key::Char(c.to_ascii_uppercase())),
             VK_SPACE => Some(Key::ShiftSpace),
             VK_LEFT => Some(Key::ShiftLeft),
             VK_RIGHT => Some(Key::ShiftRight),
-            _ => symbol_key(typed),
+            VK_BACK => Some(Key::Backspace),
+            VK_RETURN => Some(Key::Enter),
+            _ => shared_key(vk, typed),
         },
-        (true, false, false) if vk == VK_DELETE => Some(Key::CtrlDelete),
+        (true, false, false) => match vk {
+            VK_DELETE => Some(Key::CtrlDelete),
+            VK_BACK => Some(Key::Backspace),
+            _ => None,
+        },
         // Alt + ` toggles the mode on a US layout, where there is no 半角/全角 key.
         (false, true, false) if vk == VK_OEM_3 => Some(Key::ToggleMode),
         _ => None,
@@ -257,6 +309,18 @@ mod tests {
             (VK_RIGHT, win::VK_RIGHT),
             (VK_DOWN, win::VK_DOWN),
             (VK_DELETE, win::VK_DELETE),
+            (VK_PRIOR, win::VK_PRIOR),
+            (VK_NEXT, win::VK_NEXT),
+            (VK_END, win::VK_END),
+            (VK_HOME, win::VK_HOME),
+            (VK_INSERT, win::VK_INSERT),
+            (VK_NUMPAD0, win::VK_NUMPAD0),
+            (VK_NUMPAD9, win::VK_NUMPAD9),
+            (VK_MULTIPLY, win::VK_MULTIPLY),
+            (VK_ADD, win::VK_ADD),
+            (VK_SUBTRACT, win::VK_SUBTRACT),
+            (VK_DECIMAL, win::VK_DECIMAL),
+            (VK_DIVIDE, win::VK_DIVIDE),
             (VK_0, win::VK_0),
             (VK_9, win::VK_9),
             (VK_A, win::VK_A),
@@ -297,7 +361,7 @@ mod tests {
         assert_eq!(translate(0x43, CTRL, None), None);
         assert_eq!(translate(0x58, ALT, None), None);
         assert_eq!(translate(VK_RETURN, ALT, None), None);
-        assert_eq!(translate(VK_BACK, CTRL, None), None);
+        assert_eq!(translate(VK_BACK, ALT, None), None);
     }
 
     #[test]
@@ -370,9 +434,9 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_delete_is_translated_but_plain_delete_is_not() {
+    fn ctrl_delete_is_the_learning_key_and_plain_delete_does_nothing() {
         assert_eq!(translate(VK_DELETE, CTRL, None), Some(Key::CtrlDelete));
-        assert_eq!(translate(VK_DELETE, NONE, None), None);
+        assert_eq!(translate(VK_DELETE, NONE, None), Some(Key::NoOp));
     }
 
     #[test]
@@ -444,6 +508,50 @@ mod tests {
         for mods in [CTRL, ALT, altgr] {
             assert_eq!(translate(0xDB, mods, Some('[')), None, "{mods:?}");
         }
+    }
+
+    #[test]
+    fn keypad_keys_are_typed_as_they_are() {
+        for (vk, c) in [
+            (0x60, '0'),
+            (0x65, '5'),
+            (0x69, '9'),
+            (0x6A, '*'),
+            (0x6B, '+'),
+            (0x6D, '-'),
+            (0x6E, '.'),
+            (0x6F, '/'),
+        ] {
+            assert_eq!(translate(vk, NONE, Some(c)), Some(Key::Numpad(c)), "{c:?}");
+            assert_eq!(translate(vk, NONE, None), Some(Key::Numpad(c)), "{c:?}");
+            assert_eq!(translate(vk, SHIFT, None), Some(Key::Numpad(c)), "{c:?}");
+        }
+        assert_eq!(translate(0x6C, NONE, None), None);
+        assert_eq!(translate(0x65, CTRL, None), None);
+    }
+
+    #[test]
+    fn caret_keys_do_nothing_with_or_without_shift() {
+        for vk in [0x21, 0x22, 0x23, 0x24, 0x2D, VK_DELETE] {
+            assert_eq!(translate(vk, NONE, None), Some(Key::NoOp), "{vk:#x}");
+            assert_eq!(translate(vk, SHIFT, None), Some(Key::NoOp), "{vk:#x}");
+        }
+        assert_eq!(translate(0x24, CTRL, None), None);
+        assert_eq!(translate(VK_DELETE, ALT, None), None);
+    }
+
+    #[test]
+    fn shift_or_ctrl_backspace_is_backspace_and_shift_enter_is_enter() {
+        let ctrl_shift = Modifiers {
+            shift: true,
+            ctrl: true,
+            alt: false,
+        };
+        assert_eq!(translate(VK_BACK, SHIFT, None), Some(Key::Backspace));
+        assert_eq!(translate(VK_BACK, CTRL, None), Some(Key::Backspace));
+        assert_eq!(translate(VK_BACK, ctrl_shift, None), None);
+        assert_eq!(translate(VK_RETURN, SHIFT, None), Some(Key::Enter));
+        assert_eq!(translate(VK_RETURN, CTRL, None), None);
     }
 
     #[test]
@@ -531,6 +639,29 @@ mod tests {
         assert_eq!(question, Route::Handle(Key::Char('?')));
         assert!(is_eaten(question, IDLE_JA));
         assert!(!is_eaten(route(0xBF, SHIFT, Some('?'), IDLE_EN), IDLE_EN));
+    }
+
+    #[test]
+    fn keypad_and_caret_keys_are_ours_only_while_composing() {
+        for (vk, key) in [
+            (0x65, Key::Numpad('5')),
+            (VK_DELETE, Key::NoOp),
+            (0x23, Key::NoOp),
+        ] {
+            let typing = route(vk, NONE, None, TYPING);
+            assert_eq!(typing, Route::Handle(key));
+            assert!(is_eaten(typing, TYPING));
+            assert!(!is_eaten(route(vk, NONE, None, IDLE_JA), IDLE_JA));
+        }
+    }
+
+    #[test]
+    fn shifted_backspace_and_enter_reach_the_application_while_idle() {
+        let backspace = route(VK_BACK, SHIFT, None, IDLE_JA);
+        assert_eq!(backspace, Route::Handle(Key::Backspace));
+        assert!(!is_eaten(backspace, IDLE_JA));
+        assert!(is_eaten(route(VK_RETURN, SHIFT, None, TYPING), TYPING));
+        assert!(!is_eaten(route(VK_RETURN, SHIFT, None, IDLE_JA), IDLE_JA));
     }
 
     #[test]
