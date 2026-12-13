@@ -36,6 +36,8 @@ jobs:
         run: rustup toolchain install --profile minimal --component clippy --component rustfmt
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Downloads only. data/build/lime.dict is rebuilt below from data/mozc, because it also
       # depends on lime-core, which this key does not cover.
