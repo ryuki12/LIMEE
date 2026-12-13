@@ -1,5 +1,6 @@
 //! Behavior of the composition state machine, seen only through `handle` and `view`.
 
+mod bunsetsu;
 mod english;
 mod idle;
 mod learning;

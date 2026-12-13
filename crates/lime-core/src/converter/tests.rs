@@ -1,5 +1,6 @@
 use super::*;
-use crate::testing::{Link, Word, dict};
+use crate::dict::PosKind;
+use crate::testing::{Link, Word, dict, dict_with_kinds};
 
 fn convert(d: &Dictionary, kana: &str) -> String {
     Converter::new(d)
@@ -201,5 +202,158 @@ mod learned {
         learning.record("きしゃ", "貴社");
         assert_eq!(text(&convert_with(&learning, "きしゃの")), "貴社の");
         assert_eq!(text(&convert_with(&learning, "き")), "木");
+    }
+}
+
+mod bunsetsu {
+    use super::*;
+
+    const PARTICLE: u16 = 2;
+    const SUFFIX: u16 = 3;
+
+    fn dictionary() -> Dictionary {
+        let words: [Word; 5] = [
+            ("きょう", "今日", NOUN, NOUN, 100),
+            ("は", "は", PARTICLE, PARTICLE, 100),
+            ("え", "円", SUFFIX, SUFFIX, 100),
+            ("あめ", "雨", NOUN, NOUN, 100),
+            ("です", "です", PARTICLE, PARTICLE, 100),
+        ];
+        let kinds = [(PARTICLE, PosKind::Attached), (SUFFIX, PosKind::Attached)];
+        dict_with_kinds(&words, 4, &[], NOUN, &kinds)
+    }
+
+    fn readings(kana: &str) -> Vec<String> {
+        let d = dictionary();
+        let segments = Converter::new(&d).convert(kana);
+        segments.into_iter().map(|s| s.reading).collect()
+    }
+
+    #[test]
+    fn convert_returns_bunsetsu_with_their_words() {
+        let d = dictionary();
+        let segments = Converter::new(&d).convert("きょうはあめです");
+        let words: Vec<Vec<&str>> = segments
+            .iter()
+            .map(|s| s.words.iter().map(|w| w.surface.as_str()).collect())
+            .collect();
+        assert_eq!(words, [["今日", "は"], ["雨", "です"]]);
+        assert_eq!(segments[0].surface, "今日は");
+    }
+
+    #[test]
+    fn unknown_text_starts_a_bunsetsu_and_takes_what_attaches() {
+        assert_eq!(readings("ゆゆはあめ"), ["ゆゆは", "あめ"]);
+    }
+
+    #[test]
+    fn digits_are_numerals_that_take_a_suffix() {
+        assert_eq!(readings("12えあめ"), ["12え", "あめ"]);
+    }
+
+    #[test]
+    fn convert_one_keeps_everything_in_one_bunsetsu() {
+        let d = dictionary();
+        let one = Converter::new(&d).convert_one("あめはきょう");
+        assert_eq!(
+            (one.reading.as_str(), one.surface.as_str()),
+            ("あめはきょう", "雨は今日")
+        );
+        assert_eq!(one.words.len(), 3);
+    }
+
+    #[test]
+    fn a_leading_attached_word_begins_its_own_bunsetsu() {
+        assert_eq!(readings("はあめ"), ["は", "あめ"]);
+    }
+}
+
+mod learned_connections {
+    use super::*;
+    use crate::Learning;
+    use crate::testing::MemoryLearning;
+
+    const VERB: u16 = 2;
+
+    // A learned surface the dictionary lacks must connect like the words it replaces,
+    // here a verb that cannot follow the noun, not like an unknown noun.
+    #[test]
+    fn a_learned_surface_connects_like_the_dictionary_reading_of_it() {
+        let words: [Word; 3] = [
+            ("たべ", "食べ", VERB, VERB, 100),
+            ("る", "る", VERB, VERB, 100),
+            ("たべる", "食べる", VERB, VERB, 100),
+        ];
+        let links: [Link; 1] = [(VERB, NOUN, 5000)];
+        let d = dict(&words, 3, &links, NOUN);
+        let learning = MemoryLearning::default();
+        learning.record("たべる", "タベル");
+        let learned = Converter::with_learning(&d, &learning).convert("たべる");
+        assert_eq!(learned[0].words[0].left_id, VERB);
+        assert_eq!(learned[0].words[0].right_id, VERB);
+        assert_eq!(learned[0].surface, "タベル");
+    }
+}
+
+mod learned_bunsetsu {
+    use super::*;
+    use crate::Learning;
+    use crate::learning::bunsetsu_key;
+    use crate::testing::MemoryLearning;
+
+    const PARTICLE: u16 = 2;
+
+    const WORDS: [Word; 7] = [
+        ("わたし", "私", NOUN, NOUN, 100),
+        ("は", "は", PARTICLE, PARTICLE, 100),
+        ("は", "歯", NOUN, NOUN, 300),
+        ("が", "が", PARTICLE, PARTICLE, 100),
+        ("がくせい", "学生", NOUN, NOUN, 100),
+        ("くせい", "区政", NOUN, NOUN, 300),
+        ("はがき", "葉書", NOUN, NOUN, 100),
+    ];
+
+    fn dict_of_words() -> Dictionary {
+        dict_with_kinds(&WORDS, 3, &[], NOUN, &[(PARTICLE, PosKind::Attached)])
+    }
+
+    fn learned_hagaa() -> MemoryLearning {
+        let learning = MemoryLearning::default();
+        learning.record(&bunsetsu_key("はが"), "歯が");
+        learning
+    }
+
+    fn surfaces(learning: &MemoryLearning, kana: &str) -> Vec<String> {
+        let d = dict_of_words();
+        Converter::with_learning(&d, learning)
+            .convert(kana)
+            .into_iter()
+            .map(|s| s.surface)
+            .collect()
+    }
+
+    #[test]
+    fn a_bunsetsu_with_exactly_that_reading_shows_the_learned_surface() {
+        assert_eq!(surfaces(&learned_hagaa(), "はが"), ["歯が"]);
+    }
+
+    #[test]
+    fn the_boundaries_and_the_neighbours_stay_as_the_dictionary_has_them() {
+        let learning = learned_hagaa();
+        assert_eq!(surfaces(&learning, "わたしはがくせい"), ["私は", "学生"]);
+        assert_eq!(surfaces(&learning, "はがわたし"), ["歯が", "私"]);
+    }
+
+    #[test]
+    fn stretching_over_exactly_that_reading_shows_it_too() {
+        let d = dict_of_words();
+        let learning = learned_hagaa();
+        let segment = Converter::with_learning(&d, &learning).convert_one("はが");
+        assert_eq!(segment.surface, "歯が");
+    }
+
+    #[test]
+    fn a_longer_reading_that_starts_with_it_is_not_touched() {
+        assert_eq!(surfaces(&learned_hagaa(), "はがき"), ["葉書"]);
     }
 }

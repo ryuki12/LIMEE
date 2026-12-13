@@ -7,6 +7,7 @@ mod libclang;
 mod license;
 mod model;
 mod mozc;
+mod pos_kind;
 
 use std::path::PathBuf;
 use std::process::ExitCode;

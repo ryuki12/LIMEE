@@ -12,6 +12,7 @@ use crate::mozc::{
     COMMIT_SHA, DICTIONARY_PARTS, ID_DEF, MATRIX, SOURCE_FILES, parse_matrix, parse_pos_ids,
     parse_words,
 };
+use crate::pos_kind::parse_pos_kinds;
 
 pub fn run(root: &Path) -> TaskResult<()> {
     let source_dir = root.join("data/mozc").join(COMMIT_SHA);
@@ -19,7 +20,9 @@ pub fn run(root: &Path) -> TaskResult<()> {
     license::write(&source_dir, &root.join("licenses/mozc-dictionary.txt"))?;
 
     let started = Instant::now();
-    let (_, unknown_pos) = parse_pos_ids(&fs::read_to_string(source_dir.join(ID_DEF))?)?;
+    let id_def = fs::read_to_string(source_dir.join(ID_DEF))?;
+    let (_, unknown_pos) = parse_pos_ids(&id_def)?;
+    let pos_kinds = parse_pos_kinds(&id_def)?;
     let matrix = parse_matrix(&fs::read_to_string(source_dir.join(MATRIX))?)?;
     let texts = DICTIONARY_PARTS
         .iter()
@@ -29,7 +32,7 @@ pub fn run(root: &Path) -> TaskResult<()> {
     for text in &texts {
         parse_words(text, &mut words)?;
     }
-    let image = build(&words, &matrix, unknown_pos)?;
+    let image = build(&words, &matrix, unknown_pos, &pos_kinds)?;
 
     let target = root.join("data/build/lime.dict");
     fs::create_dir_all(root.join("data/build"))?;

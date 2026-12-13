@@ -8,6 +8,7 @@ use super::candidates;
 use super::english;
 use super::live::Live;
 use super::typed::Typed;
+use super::unit;
 use super::{CandidateList, Ctx, Key, PreeditSegment, Reaction, SegmentStyle, State, Step};
 
 /// Keys 1 to 9 choose within the page of this many items that holds the selection.
@@ -100,22 +101,26 @@ impl Selecting {
 
     /// The whole text, learning every choice the user made on the way.
     pub(super) fn commit(&self, ctx: &Ctx) -> String {
-        for (index, chosen) in self.segments.iter().enumerate().filter(|(_, c)| c.picked) {
-            ctx.learning
-                .record(&self.learning_key(index), &chosen.surface);
+        for index in (0..self.segments.len()).filter(|&i| self.segments[i].picked) {
+            let pair = self.learned_pair(index, ctx);
+            ctx.learning.record(&pair.reading, &pair.surface);
         }
         self.segments.iter().map(|c| c.surface.as_str()).collect()
     }
 
-    /// Where a choice on segment `index` is stored: under its keystrokes when the text is
-    /// one of the typed-letter forms, else under its reading.
-    fn learning_key(&self, index: usize) -> String {
+    /// What a choice on segment `index` teaches: the typed keystrokes when the text is
+    /// one of the typed-letter forms, else the head of the bunsetsu or all of it.
+    fn learned_pair(&self, index: usize, ctx: &Ctx) -> unit::Pair {
         let chosen = &self.segments[index];
-        match raw_of(&self.typed, &self.segments, index) {
-            Some(raw) if english::alphabet_forms(&raw).contains(&chosen.surface) => {
-                raw_input_key(&raw)
-            }
-            _ => chosen.reading.clone(),
+        let raw = raw_of(&self.typed, &self.segments, index);
+        match raw {
+            Some(raw) if english::alphabet_forms(&raw).contains(&chosen.surface) => unit::Pair {
+                reading: raw_input_key(&raw),
+                surface: chosen.surface.clone(),
+            },
+            _ => unit::taught(ctx, &chosen.reading, &chosen.surface)
+                .to_record()
+                .clone(),
         }
     }
 
@@ -159,11 +164,22 @@ impl Selecting {
         Selecting::focused_on(self.live, self.typed, self.segments, target, ctx)
     }
 
+    /// Forgets everything that makes the shown text win: the choice for the head and the
+    /// one for the whole bunsetsu, whichever of them was learned.
     fn forget(mut self, ctx: &Ctx) -> Selecting {
-        let key = self.learning_key(self.focus);
-        let chosen = &mut self.segments[self.focus];
-        ctx.learning.forget(&key, &chosen.surface);
-        chosen.picked = false;
+        let chosen = &self.segments[self.focus];
+        let raw = raw_of(&self.typed, &self.segments, self.focus);
+        let typed_form = raw.as_deref().map(english::alphabet_forms);
+        if let Some((raw, forms)) = raw.zip(typed_form)
+            && forms.contains(&chosen.surface)
+        {
+            ctx.learning.forget(&raw_input_key(&raw), &chosen.surface);
+        }
+        let taught = unit::taught(ctx, &chosen.reading, &chosen.surface);
+        for pair in std::iter::once(&taught.whole).chain(&taught.head) {
+            ctx.learning.forget(&pair.reading, &pair.surface);
+        }
+        self.segments[self.focus].picked = false;
         self.refresh_list(ctx)
     }
 
@@ -180,11 +196,7 @@ impl Selecting {
         };
         let converter = ctx.converter();
         let mut segments = self.segments[..self.focus].to_vec();
-        segments.push(Chosen {
-            surface: candidates::best_surface(ctx, &reading, &converter),
-            reading,
-            picked: false,
-        });
+        segments.push(Chosen::from_converted(converter.convert_one(&reading)));
         segments.extend(
             converter
                 .convert(&rest)

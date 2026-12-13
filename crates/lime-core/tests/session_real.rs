@@ -1,55 +1,11 @@
 //! The session against the real dictionary built by `cargo xtask dict`.
 
-use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+mod common;
 
-use lime_core::{Dictionary, Key, Learning, Session};
+use std::sync::Arc;
 
-fn open() -> Arc<Dictionary> {
-    let path = std::env::var_os("LIME_DICT").map_or_else(
-        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/build/lime.dict"),
-        PathBuf::from,
-    );
-    let dict = Dictionary::open(&path).unwrap_or_else(|e| {
-        panic!(
-            "cannot open {} ({e}); run `cargo xtask dict` first or set LIME_DICT",
-            path.display()
-        )
-    });
-    Arc::new(dict)
-}
-
-#[derive(Default)]
-struct Memory(Mutex<HashMap<String, String>>);
-
-impl Learning for Memory {
-    fn lookup(&self, reading: &str) -> Option<String> {
-        self.0.lock().unwrap().get(reading).cloned()
-    }
-    fn record(&self, reading: &str, surface: &str) {
-        self.0
-            .lock()
-            .unwrap()
-            .insert(reading.into(), surface.into());
-    }
-    fn forget(&self, _: &str, _: &str) {}
-}
-
-fn type_str(session: &mut Session, text: &str) {
-    text.chars().for_each(|c| {
-        session.handle(Key::Char(c));
-    });
-}
-
-fn shown(session: &Session) -> String {
-    session
-        .view()
-        .preedit
-        .iter()
-        .map(|s| s.text.as_str())
-        .collect()
-}
+use common::{Memory, open, shown, type_str};
+use lime_core::{Key, Learning, Session};
 
 #[test]
 fn a_sentence_is_converted_as_typed() {

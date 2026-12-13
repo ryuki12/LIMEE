@@ -120,7 +120,7 @@ fn f10_and_f9_show_the_symbols_as_typed() {
 #[test]
 fn the_candidate_list_offers_the_symbol_as_typed() {
     let s = selecting("?");
-    assert_eq!(candidates(&s), ["?", "？"]);
+    assert_eq!(candidates(&s), ["？", "?"]);
 }
 
 #[test]

@@ -143,8 +143,8 @@ fn ctrl_delete_forgets_the_selected_candidate_and_refreshes_the_list() {
     assert_eq!(
         candidates(&s),
         [
-            "記者",
             "貴社",
+            "記者",
             "汽車",
             "kisha",
             "Kisha",
@@ -154,7 +154,7 @@ fn ctrl_delete_forgets_the_selected_candidate_and_refreshes_the_list() {
         ]
     );
     assert_eq!(preedit_text(&s), "貴社", "the shown surface stays selected");
-    assert_eq!(selected(&s), 1);
+    assert_eq!(selected(&s), 0);
 }
 
 #[test]

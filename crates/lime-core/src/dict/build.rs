@@ -7,8 +7,9 @@ use std::ops::Range;
 
 use yada::builder::DoubleArrayBuilder;
 
+use super::PosKind;
 use super::format::{
-    ENTRIES, ENTRY_SIZE, HEADER_SIZE, Layout, MATRIX, RANGES, STRINGS, TRIE, align_up,
+    ENTRIES, ENTRY_SIZE, HEADER_SIZE, Layout, MATRIX, POS_KINDS, RANGES, STRINGS, TRIE, align_up,
     encode_header,
 };
 
@@ -36,6 +37,7 @@ pub enum BuildError {
     SurfaceTooLong,
     IdOutOfRange { id: u16, matrix_size: usize },
     MatrixShape,
+    PosKindsShape,
     UnknownPosOutOfRange,
     TooLarge,
     Trie(String),
@@ -51,6 +53,7 @@ impl fmt::Display for BuildError {
                 write!(f, "POS id {id} outside matrix of size {matrix_size}")
             }
             Self::MatrixShape => write!(f, "matrix cost count does not equal size * size"),
+            Self::PosKindsShape => write!(f, "POS kind count does not equal the matrix size"),
             Self::UnknownPosOutOfRange => write!(f, "unknown-word POS id outside matrix"),
             Self::TooLarge => write!(f, "dictionary exceeds the 32-bit offsets of the format"),
             Self::Trie(e) => write!(f, "trie construction failed: {e}"),
@@ -64,10 +67,14 @@ fn validate(
     entries: &[WordEntry],
     matrix: &ConnectionMatrix,
     unknown_pos: u16,
+    pos_kinds: &[PosKind],
 ) -> Result<(), BuildError> {
     let cells = matrix.size.checked_mul(matrix.size);
     if cells != Some(matrix.costs.len()) || matrix.size == 0 {
         return Err(BuildError::MatrixShape);
+    }
+    if pos_kinds.len() != matrix.size {
+        return Err(BuildError::PosKindsShape);
     }
     if usize::from(unknown_pos) >= matrix.size {
         return Err(BuildError::UnknownPosOutOfRange);
@@ -171,14 +178,17 @@ fn place(cursor: &mut usize, len: usize) -> Result<Range<usize>, BuildError> {
 }
 
 /// Builds a complete dictionary image. The result can be passed to `Dictionary::from_bytes`.
+/// `pos_kinds` holds one kind per POS id, so its length is the matrix size.
 pub fn build(
     entries: &[WordEntry],
     matrix: &ConnectionMatrix,
     unknown_pos: u16,
+    pos_kinds: &[PosKind],
 ) -> Result<Vec<u8>, BuildError> {
-    validate(entries, matrix, unknown_pos)?;
+    validate(entries, matrix, unknown_pos, pos_kinds)?;
     let tables = build_tables(entries)?;
     let matrix_bytes: Vec<u8> = matrix.costs.iter().flat_map(|c| c.to_le_bytes()).collect();
+    let kind_bytes: Vec<u8> = pos_kinds.iter().map(|k| k.to_byte()).collect();
     let mut layout = Layout {
         unknown_pos,
         matrix_size: matrix.size,
@@ -192,6 +202,7 @@ pub fn build(
         (ENTRIES, &tables.entries),
         (STRINGS, &tables.strings),
         (MATRIX, &matrix_bytes),
+        (POS_KINDS, &kind_bytes),
     ];
     let mut cursor = HEADER_SIZE;
     for (section, bytes) in payloads {

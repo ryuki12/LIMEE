@@ -140,10 +140,11 @@ impl Live {
         let learned = self.learned_text(ctx);
         self.learned_typed = learned.is_some();
         self.converted = match learned {
-            Some(surface) => vec![Segment {
-                reading: self.romaji.kana().to_string(),
+            Some(surface) => vec![Segment::literal(
+                self.romaji.kana().to_string(),
                 surface,
-            }],
+                ctx.dict.unknown_pos(),
+            )],
             None => self.convert_runs(ctx),
         };
         self
@@ -168,10 +169,7 @@ impl Live {
             .into_iter()
             .flat_map(|(run, kana)| match run {
                 Run::Romaji => converter.convert(&kana),
-                Run::Alphabet => vec![Segment {
-                    reading: kana.clone(),
-                    surface: kana,
-                }],
+                Run::Alphabet => vec![Segment::literal(kana.clone(), kana, ctx.dict.unknown_pos())],
             })
             .collect()
     }

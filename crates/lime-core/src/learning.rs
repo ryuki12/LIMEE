@@ -24,6 +24,7 @@ impl Learning for NoLearning {
 }
 
 const RAW_KEY_PREFIX: &str = "raw:";
+const BUNSETSU_KEY_PREFIX: &str = "bunsetsu:";
 
 /// The `reading` under which a choice is stored for exactly these keystrokes
 /// (`github` for typing g-i-t-h-u-b), as opposed to a kana reading.
@@ -33,4 +34,14 @@ const RAW_KEY_PREFIX: &str = "raw:";
 /// need no support for this: it is an ordinary key.
 pub(crate) fn raw_input_key(raw: &str) -> String {
     format!("{RAW_KEY_PREFIX}{raw}")
+}
+
+/// The `reading` under which a choice is stored for a whole bunsetsu whose head is too
+/// short to be learned on its own (は of はが). It applies only to a bunsetsu of exactly
+/// this reading, after the text is grouped, so it never takes part in finding the words;
+/// under the plain reading it would match across bunsetsu boundaries (私|はが|くせい).
+///
+/// Kana readings never contain a colon, so this cannot collide with one.
+pub(crate) fn bunsetsu_key(reading: &str) -> String {
+    format!("{BUNSETSU_KEY_PREFIX}{reading}")
 }

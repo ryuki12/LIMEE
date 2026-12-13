@@ -2,6 +2,7 @@
 
 mod build;
 mod format;
+mod pos_kind;
 mod trie;
 
 use std::error::Error;
@@ -15,9 +16,10 @@ use memmap2::Mmap;
 
 pub use build::{BuildError, ConnectionMatrix, WordEntry, build};
 use format::{
-    ENTRIES, ENTRY_SIZE, HEADER_SIZE, Layout, MATRIX, MATRIX_CELL_SIZE, RANGE_SIZE, RANGES,
-    STRINGS, TRIE, decode_header, read_u16, read_u32,
+    ENTRIES, ENTRY_SIZE, HEADER_SIZE, Layout, MATRIX, MATRIX_CELL_SIZE, POS_KINDS, RANGE_SIZE,
+    RANGES, STRINGS, TRIE, decode_header, read_u16, read_u32,
 };
+pub use pos_kind::PosKind;
 
 /// Returned for out-of-range POS ids so a corrupt entry can never be the cheap choice.
 const INVALID_CONNECTION_COST: i32 = 30_000;
@@ -186,6 +188,14 @@ impl Dictionary {
         }
         let at = (r * size + l) * MATRIX_CELL_SIZE;
         read_u16(self.section(MATRIX), at).map_or(INVALID_CONNECTION_COST, |v| i32::from(v as i16))
+    }
+
+    /// How words with this POS id group into a bunsetsu. An id outside the table is
+    /// `Independent`, the kind that never glues words together.
+    pub fn pos_kind(&self, id: u16) -> PosKind {
+        self.section(POS_KINDS)
+            .get(usize::from(id))
+            .map_or(PosKind::Independent, |&b| PosKind::from_byte(b))
     }
 
     /// Every word whose reading is a prefix of `text`, shorter readings first.

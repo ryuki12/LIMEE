@@ -1,13 +1,26 @@
 //! Tiny in-memory dictionaries for unit tests.
 
-use crate::dict::{ConnectionMatrix, Dictionary, WordEntry, build};
+use crate::dict::{ConnectionMatrix, Dictionary, PosKind, WordEntry, build};
 
 /// `(reading, surface, left_id, right_id, cost)`
 pub type Word = (&'static str, &'static str, u16, u16, i16);
 /// `(right_id, left_id, cost)`; every other cell is 0.
 pub type Link = (u16, u16, i16);
 
+/// `(pos_id, kind)`; every other id is `Independent`.
+pub type Kinds = [(u16, PosKind)];
+
 pub fn bytes(words: &[Word], size: usize, links: &[Link], unknown_pos: u16) -> Vec<u8> {
+    bytes_with_kinds(words, size, links, unknown_pos, &[])
+}
+
+pub fn bytes_with_kinds(
+    words: &[Word],
+    size: usize,
+    links: &[Link],
+    unknown_pos: u16,
+    kinds: &Kinds,
+) -> Vec<u8> {
     let entries: Vec<WordEntry> = words
         .iter()
         .map(|&(reading, surface, left_id, right_id, cost)| WordEntry {
@@ -22,11 +35,32 @@ pub fn bytes(words: &[Word], size: usize, links: &[Link], unknown_pos: u16) -> V
     for &(r, l, c) in links {
         costs[usize::from(r) * size + usize::from(l)] = c;
     }
-    build(&entries, &ConnectionMatrix { size, costs }, unknown_pos).expect("test dictionary builds")
+    let mut pos_kinds = vec![PosKind::Independent; size];
+    for &(id, kind) in kinds {
+        pos_kinds[usize::from(id)] = kind;
+    }
+    build(
+        &entries,
+        &ConnectionMatrix { size, costs },
+        unknown_pos,
+        &pos_kinds,
+    )
+    .expect("test dictionary builds")
 }
 
 pub fn dict(words: &[Word], size: usize, links: &[Link], unknown_pos: u16) -> Dictionary {
     Dictionary::from_bytes(bytes(words, size, links, unknown_pos)).expect("test dictionary opens")
+}
+
+pub fn dict_with_kinds(
+    words: &[Word],
+    size: usize,
+    links: &[Link],
+    unknown_pos: u16,
+    kinds: &Kinds,
+) -> Dictionary {
+    Dictionary::from_bytes(bytes_with_kinds(words, size, links, unknown_pos, kinds))
+        .expect("test dictionary opens")
 }
 
 /// Learning kept in memory, for tests that need `record` to be observable.

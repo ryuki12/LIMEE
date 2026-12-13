@@ -1,6 +1,6 @@
 use super::format::{HEADER_SIZE, MAGIC};
 use super::*;
-use crate::testing::{bytes, dict};
+use crate::testing::{bytes, dict, dict_with_kinds};
 
 const WORDS: [crate::testing::Word; 5] = [
     ("き", "木", 1, 1, 300),
@@ -207,25 +207,55 @@ fn builder_rejects_bad_input() {
         right_id: 0,
         cost: 0,
     };
+    let kinds = [PosKind::Independent; 2];
     assert_eq!(
-        build(&[word("", 0)], &ok, 0).unwrap_err(),
+        build(&[word("", 0)], &ok, 0, &kinds).unwrap_err(),
         BuildError::EmptyReading
     );
     assert_eq!(
-        build(&[word("a\0", 0)], &ok, 0).unwrap_err(),
+        build(&[word("a\0", 0)], &ok, 0, &kinds).unwrap_err(),
         BuildError::NulInReading
     );
     assert!(matches!(
-        build(&[word("a", 2)], &ok, 0),
+        build(&[word("a", 2)], &ok, 0, &kinds),
         Err(BuildError::IdOutOfRange { id: 2, .. })
     ));
     assert_eq!(
-        build(&[], &ok, 2).unwrap_err(),
+        build(&[], &ok, 2, &kinds).unwrap_err(),
         BuildError::UnknownPosOutOfRange
     );
     let bad = ConnectionMatrix {
         size: 2,
         costs: vec![0; 3],
     };
-    assert_eq!(build(&[], &bad, 0).unwrap_err(), BuildError::MatrixShape);
+    assert_eq!(
+        build(&[], &bad, 0, &kinds).unwrap_err(),
+        BuildError::MatrixShape
+    );
+    assert_eq!(
+        build(&[], &ok, 0, &kinds[..1]).unwrap_err(),
+        BuildError::PosKindsShape
+    );
+}
+
+#[test]
+fn pos_kinds_are_stored_per_id_and_default_to_independent() {
+    let d = dict_with_kinds(
+        &WORDS,
+        4,
+        &[],
+        1,
+        &[(2, PosKind::Attached), (3, PosKind::Prefix)],
+    );
+    assert_eq!(d.pos_kind(1), PosKind::Independent);
+    assert_eq!(d.pos_kind(2), PosKind::Attached);
+    assert_eq!(d.pos_kind(3), PosKind::Prefix);
+}
+
+#[test]
+fn pos_kind_of_an_id_outside_the_table_is_independent_not_a_panic() {
+    let d = dict_with_kinds(&WORDS, 4, &[], 1, &[(2, PosKind::Attached)]);
+    assert_eq!(d.pos_kind(4), PosKind::Independent);
+    assert_eq!(d.pos_kind(u16::MAX), PosKind::Independent);
+    assert_eq!(Dictionary::empty().pos_kind(0), PosKind::Independent);
 }

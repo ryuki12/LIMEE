@@ -3,17 +3,17 @@
 //! All integers are little endian. Sections, in file order:
 //! trie (yada double array: reading bytes -> key index), ranges (`key_count + 1`
 //! u32 entry offsets, so key `k` owns entries `ranges[k]..ranges[k + 1]`),
-//! entries (fixed-size records), strings (UTF-8 surface pool) and the
-//! connection matrix (i16, row-major by right id).
+//! entries (fixed-size records), strings (UTF-8 surface pool), the connection matrix
+//! (i16, row-major by right id) and the POS kinds (one byte per POS id).
 
 use std::ops::Range;
 
 use super::DictError;
 
 pub const MAGIC: [u8; 8] = *b"LIMEDIC1";
-pub const FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 2;
 
-pub const SECTION_COUNT: usize = 5;
+pub const SECTION_COUNT: usize = 6;
 pub const SECTION_ALIGN: usize = 8;
 /// magic + version + unknown_pos + matrix_size + entry_count + key_count + sections
 pub const HEADER_SIZE: usize = 8 + 4 * 5 + SECTION_COUNT * 8;
@@ -22,13 +22,22 @@ pub const ENTRY_SIZE: usize = 12;
 pub const RANGE_SIZE: usize = 4;
 pub const MATRIX_CELL_SIZE: usize = 2;
 pub const TRIE_UNIT_SIZE: usize = 4;
+pub const POS_KIND_SIZE: usize = 1;
 
-pub const SECTION_NAMES: [&str; SECTION_COUNT] = ["trie", "ranges", "entries", "strings", "matrix"];
+pub const SECTION_NAMES: [&str; SECTION_COUNT] = [
+    "trie",
+    "ranges",
+    "entries",
+    "strings",
+    "matrix",
+    "pos_kinds",
+];
 pub const TRIE: usize = 0;
 pub const RANGES: usize = 1;
 pub const ENTRIES: usize = 2;
 pub const STRINGS: usize = 3;
 pub const MATRIX: usize = 4;
+pub const POS_KINDS: usize = 5;
 
 /// Header fields after decoding and bound-checking against the file length.
 #[derive(Debug, Clone, Default)]
@@ -120,6 +129,7 @@ fn check_consistency(l: &Layout) -> Result<(), DictError> {
     let cells = l.matrix_size.checked_mul(l.matrix_size);
     let cells = cells.ok_or(DictError::InconsistentSection(SECTION_NAMES[MATRIX]))?;
     expect(MATRIX, cells, MATRIX_CELL_SIZE)?;
+    expect(POS_KINDS, l.matrix_size, POS_KIND_SIZE)?;
     let trie_len = l.sections[TRIE].len();
     if !trie_len.is_multiple_of(TRIE_UNIT_SIZE) || (l.key_count > 0 && trie_len == 0) {
         return Err(DictError::InconsistentSection(SECTION_NAMES[TRIE]));

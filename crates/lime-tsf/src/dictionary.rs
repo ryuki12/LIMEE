@@ -33,7 +33,7 @@ pub fn shared_dictionary() -> Arc<Dictionary> {
 mod tests {
     use std::fs;
 
-    use lime_core::dict::{ConnectionMatrix, WordEntry, build};
+    use lime_core::dict::{ConnectionMatrix, PosKind, WordEntry, build};
 
     use super::*;
 
@@ -81,7 +81,11 @@ mod tests {
         };
         let dir = scratch_dir("valid");
         let path = dir.join(DICT_FILE_NAME);
-        fs::write(&path, build(&entries, &matrix, 0).unwrap()).unwrap();
+        fs::write(
+            &path,
+            build(&entries, &matrix, 0, &[PosKind::Independent]).unwrap(),
+        )
+        .unwrap();
         assert_eq!(load_or_empty(&path).entry_count(), 1);
     }
 }

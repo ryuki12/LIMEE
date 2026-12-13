@@ -2,14 +2,20 @@
 //!
 //! Edge weight is the word cost plus the dictionary's connection cost from the
 //! previous word's right POS id to this word's left POS id. BOS and EOS use POS id 0.
+//! The cheapest path's words are then grouped into bunsetsu (`bunsetsu`).
 
-use crate::dict::Dictionary;
+mod bunsetsu;
+
+pub use bunsetsu::{MIN_HEAD_CHARS_TO_LEARN_ALONE, Segment, Word};
+
+use crate::dict::{Dictionary, PosKind};
 use crate::learned::Learned;
-use crate::learning::Learning;
+use crate::learning::{Learning, bunsetsu_key};
 
 /// Priced above any ordinary word so unknown text only wins where nothing covers it.
 const UNKNOWN_CHAR_COST: i32 = 10_000;
-const BOUNDARY_POS: u16 = 0;
+/// BOS/EOS, in the dictionary's numbering; also what a bunsetsu next to nothing connects to.
+pub const BOUNDARY_POS: u16 = 0;
 const NO_NODE: u32 = u32::MAX;
 
 /// Where a lattice edge gets its surface from.
@@ -22,17 +28,14 @@ enum Source {
     Unknown,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Segment {
-    pub reading: String,
-    pub surface: String,
-}
-
 /// One lattice edge. Positions are byte offsets into the input.
 struct Node {
     start: usize,
     source: Source,
+    left_id: u16,
     right_id: u16,
+    /// The word's own cost, without connections.
+    cost: i32,
     total: i32,
     prev: u32,
     next_ending_here: u32,
@@ -151,7 +154,9 @@ impl<'a> Converter<'a> {
             let node = Node {
                 start,
                 source: Source::Entry(entry.index()),
+                left_id: entry.left_id,
                 right_id: entry.right_id,
+                cost: i32::from(entry.cost),
                 total: reach.cost + i32::from(entry.cost) - bonus,
                 prev: reach.prev,
                 next_ending_here: NO_NODE,
@@ -160,12 +165,15 @@ impl<'a> Converter<'a> {
         }
         let unknown = self.dict.unknown_pos();
         for hit in learned.unclaimed() {
-            let reach = self.reach_cached(lattice, memo, start, unknown);
+            let (left_id, right_id) = self.ids_of_reading(&rest[..hit.len]);
+            let reach = self.reach_cached(lattice, memo, start, left_id);
             lattice.learned.push(hit.surface);
             let node = Node {
                 start,
                 source: Source::Learned(lattice.learned.len() - 1),
-                right_id: unknown,
+                left_id,
+                right_id,
+                cost: 0,
                 total: reach.cost - hit.bonus,
                 prev: reach.prev,
                 next_ending_here: NO_NODE,
@@ -179,12 +187,25 @@ impl<'a> Converter<'a> {
             Node {
                 start,
                 source: Source::Unknown,
+                left_id: unknown,
                 right_id: unknown,
+                cost: UNKNOWN_CHAR_COST,
                 total: reach.cost + UNKNOWN_CHAR_COST,
                 prev: reach.prev,
                 next_ending_here: NO_NODE,
             },
         );
+    }
+
+    /// Connection ids for a learned surface the dictionary has no word for: those of the
+    /// dictionary's own reading of it. The user's text then connects to its neighbours as
+    /// the words it replaces would; as an unknown word it would break the grammar around it.
+    fn ids_of_reading(&self, reading: &str) -> (u16, u16) {
+        let words = Converter::new(self.dict).words(reading);
+        match (words.first(), words.last()) {
+            (Some(first), Some(last)) => (first.left_id, last.right_id),
+            _ => (self.dict.unknown_pos(), self.dict.unknown_pos()),
+        }
     }
 
     fn learned_at(&self, kana: &str, start: usize) -> Learned {
@@ -194,8 +215,34 @@ impl<'a> Converter<'a> {
         }
     }
 
-    /// Splits `kana` into the cheapest sequence of words; unknown chars pass through.
+    /// Splits `kana` into the cheapest sequence of words and groups them into bunsetsu;
+    /// unknown chars pass through.
     pub fn convert(&self, kana: &str) -> Vec<Segment> {
+        bunsetsu::group(self.words(kana))
+            .into_iter()
+            .map(|segment| self.with_learned_surface(segment))
+            .collect()
+    }
+
+    /// The whole of `kana` as one bunsetsu, for text the user has stretched over several.
+    pub fn convert_one(&self, kana: &str) -> Segment {
+        self.with_learned_surface(Segment::from_words(self.words(kana)))
+    }
+
+    /// Applies what the user chose for this whole bunsetsu when its head is too short to
+    /// be learned in the lattice. Only the surface changes, never the boundaries or the
+    /// words around it. Only such bunsetsu are looked up, which keeps this cheap.
+    fn with_learned_surface(&self, mut segment: Segment) -> Segment {
+        if let Some(learning) = self.learning
+            && segment.has_short_head_and_tail()
+            && let Some(surface) = learning.lookup(&bunsetsu_key(&segment.reading))
+        {
+            segment.surface = surface;
+        }
+        segment
+    }
+
+    fn words(&self, kana: &str) -> Vec<Word> {
         if kana.is_empty() {
             return Vec::new();
         }
@@ -205,7 +252,7 @@ impl<'a> Converter<'a> {
             self.expand_from(&mut lattice, &mut memo, kana, start);
         }
         let last = self.best_final_node(&lattice, kana.len());
-        self.segments(&lattice, kana, last)
+        self.path_words(&lattice, kana, last)
     }
 
     fn best_final_node(&self, lattice: &Lattice, len: usize) -> u32 {
@@ -230,7 +277,41 @@ impl<'a> Converter<'a> {
         }
     }
 
-    fn segments(&self, lattice: &Lattice, kana: &str, last: u32) -> Vec<Segment> {
+    fn word_of(&self, lattice: &Lattice, node: &Node, reading: &str) -> Word {
+        let (left_id, right_id) = (node.left_id, node.right_id);
+        // Whatever the learned text was read as, the user chose it as text of its own, so it
+        // starts a bunsetsu instead of hanging on the word before it.
+        let head = match node.source {
+            Source::Learned(_) => PosKind::Independent,
+            _ => self.dict.pos_kind(left_id),
+        };
+        Word {
+            reading: reading.to_string(),
+            surface: self.surface_of(lattice, node.source, reading),
+            left_id,
+            right_id,
+            cost: node.cost,
+            head,
+            tail: self.dict.pos_kind(right_id),
+        }
+    }
+
+    /// Chars nothing covers are one word however many there are. A word of digits only
+    /// counts as a numeral, so that it and a numeral word after it make one bunsetsu.
+    fn set_unknown_kinds(&self, word: &mut Word) {
+        let numeric = word.reading.chars().all(|c| c.is_ascii_digit());
+        let kind = |id| {
+            if numeric {
+                PosKind::Number
+            } else {
+                self.dict.pos_kind(id)
+            }
+        };
+        word.head = kind(word.left_id);
+        word.tail = kind(word.right_id);
+    }
+
+    fn path_words(&self, lattice: &Lattice, kana: &str, last: u32) -> Vec<Word> {
         let mut path = Vec::new();
         let mut cursor = last;
         while cursor != NO_NODE {
@@ -239,21 +320,26 @@ impl<'a> Converter<'a> {
             cursor = node.prev;
         }
         path.reverse();
-        let mut out: Vec<Segment> = Vec::with_capacity(path.len());
+        let mut out: Vec<Word> = Vec::with_capacity(path.len());
         let mut prev_known = true;
         for (i, node) in path.iter().enumerate() {
             let end = path.get(i + 1).map_or(kana.len(), |next| next.start);
             let reading = &kana[node.start..end];
             let known = node.source != Source::Unknown;
             match out.last_mut() {
-                Some(seg) if !known && !prev_known => {
-                    seg.reading.push_str(reading);
-                    seg.surface.push_str(reading);
+                Some(word) if !known && !prev_known => {
+                    word.reading.push_str(reading);
+                    word.surface.push_str(reading);
+                    word.cost += node.cost;
+                    self.set_unknown_kinds(word);
                 }
-                _ => out.push(Segment {
-                    reading: reading.to_string(),
-                    surface: self.surface_of(lattice, node.source, reading),
-                }),
+                _ => {
+                    let mut word = self.word_of(lattice, node, reading);
+                    if !known {
+                        self.set_unknown_kinds(&mut word);
+                    }
+                    out.push(word);
+                }
             }
             prev_known = known;
         }

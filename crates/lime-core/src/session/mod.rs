@@ -17,6 +17,7 @@ mod live;
 mod selecting;
 mod symbols;
 mod typed;
+mod unit;
 
 use live::Live;
 use selecting::Selecting;
