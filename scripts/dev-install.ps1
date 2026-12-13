@@ -15,6 +15,39 @@ if (Test-Path (Join-Path $RepoRoot 'lime_tsf.dll')) {
     $Dict = Join-Path $RepoRoot 'data\build\lime.dict'
 }
 
+$DllName = 'lime_tsf.dll'
+
+# After a rename Windows keeps reporting the module under its original path, so
+# the path cannot tell an old copy from the new one. A process that started
+# before the swap is the best signal left; one that started earlier but only
+# loaded the DLL after the swap is listed too, hence "may" in the output.
+function Get-StaleDllHolders([datetime] $SwappedAt) {
+    foreach ($process in Get-Process) {
+        try {
+            if ($process.StartTime -ge $SwappedAt) { continue }
+            $loaded = @($process.Modules | Where-Object { $_.ModuleName -like "$DllName*" })
+        } catch {
+            continue  # exited meanwhile, or access denied (protected processes)
+        }
+        if ($loaded.Count -gt 0) { $process }
+    }
+}
+
+function Write-StaleDllHolders($Processes) {
+    $holders = @($Processes | Where-Object { $_ })
+    if ($holders.Count -eq 0) {
+        Write-Host 'No running process has an old copy of the DLL loaded.'
+        return
+    }
+    Write-Host 'These processes started before the install and may still have the old DLL loaded.'
+    Write-Host 'Restart them to get the new version:'
+    foreach ($group in $holders | Group-Object -Property ProcessName) {
+        $ids = ($group.Group | ForEach-Object { $_.Id }) -join ', '
+        Write-Host "  $($group.Name) (PID $ids)"
+    }
+    Write-Host 'explorer, SearchHost and other shell processes need a sign-out or a reboot instead.'
+}
+
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
     [Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin) {
@@ -37,6 +70,7 @@ foreach ($file in @($Dll, $Dict)) {
 
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 $stamp = Get-Date -Format 'yyyyMMddHHmmss'
+$dllSwappedAt = $null
 try {
     foreach ($source in @($Dll, $Dict)) {
         $name = Split-Path -Leaf $source
@@ -50,6 +84,7 @@ try {
             }
             Rename-Item -LiteralPath $installed -NewName "$name.old-$stamp"
         }
+        if ($source -eq $Dll) { $dllSwappedAt = Get-Date }
         Copy-Item -LiteralPath $source -Destination $installed -Force
     }
 } catch {
@@ -63,5 +98,7 @@ if ($reg.ExitCode -ne 0) {
 }
 
 Write-Host "LIMEE installed to $InstallDir and registered."
-Write-Host 'Apps already open keep the old version until they are restarted.'
+# Unchanged DLL: it was put in place by an earlier run, which is what processes are compared against.
+if ($null -eq $dllSwappedAt) { $dllSwappedAt = (Get-Item -LiteralPath $target).CreationTime }
+Write-StaleDllHolders (Get-StaleDllHolders $dllSwappedAt)
 Read-Host 'Press Enter to close'
