@@ -79,12 +79,15 @@ mod tests {
     use std::sync::Mutex;
 
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        GetKeyboardLayoutList, KLF_NOTELLSHELL, LoadKeyboardLayoutW, UnloadKeyboardLayout,
+        GetKeyboardLayoutList, GetKeyboardType, KLF_NOTELLSHELL, LoadKeyboardLayoutW,
+        UnloadKeyboardLayout,
     };
     use windows::core::w;
 
     use super::*;
 
+    const JAPANESE_KEYBOARD: i32 = 7;
+    const JIS_106_SUBTYPE: i32 = 2;
     const VK_SHIFT: usize = 0x10;
     const KEY_DOWN: u8 = 0x80;
 
@@ -115,6 +118,16 @@ mod tests {
             // SAFETY: the handle was loaded just above and nothing uses it any more.
             let _ = unsafe { UnloadKeyboardLayout(layout) };
         }
+    }
+
+    /// Layout 00000411 takes its key positions from the machine's keyboard hardware: on
+    /// a 101-key machine it types the US positions. The hardware type is asked of the
+    /// driver, not inferred from the characters, so a wrong position cannot excuse
+    /// itself.
+    fn has_jis_keyboard() -> bool {
+        // SAFETY: no pointers involved.
+        let (kind, subtype) = unsafe { (GetKeyboardType(0), GetKeyboardType(1)) };
+        (kind, subtype) == (JAPANESE_KEYBOARD, JIS_106_SUBTYPE)
     }
 
     fn typed(layout: HKL, vk: u32, shift: bool) -> Option<char> {
@@ -192,6 +205,10 @@ mod tests {
     #[test]
     fn a_jis_keyboard_types_its_symbols() {
         with_layout(w!("00000411"), |jis| {
+            if !has_jis_keyboard() {
+                assert_typed(jis, &[(0x32, true, '@')]);
+                return;
+            }
             assert_typed(
                 jis,
                 &[
@@ -220,6 +237,18 @@ mod tests {
     #[test]
     fn both_backslash_keys_of_a_jis_keyboard_type_a_backslash() {
         with_layout(w!("00000411"), |jis| {
+            if !has_jis_keyboard() {
+                let keys = [(0xDC, false), (0xE2, false), (0xDC, true), (0xE2, true)];
+                let expected = ['\\', '\\', '|', '|'];
+                for ((vk, shift), want) in keys.into_iter().zip(expected) {
+                    assert_eq!(
+                        typed(jis, vk, shift),
+                        Some(want),
+                        "vk {vk:#x} shift {shift}"
+                    );
+                }
+                return;
+            }
             assert_typed(
                 jis,
                 &[
