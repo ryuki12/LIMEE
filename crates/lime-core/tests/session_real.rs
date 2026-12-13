@@ -63,6 +63,19 @@ fn a_sentence_is_converted_as_typed() {
 }
 
 #[test]
+fn symbols_do_not_cut_the_sentence_and_it_keeps_converting() {
+    let mut s = Session::new(open(), Arc::new(Memory::default()));
+    type_str(&mut s, "kyouhaiitenkidesune?");
+    assert_eq!(shown(&s), "今日はいい天気ですね？");
+    type_str(&mut s, "!/[kyou]");
+    assert_eq!(shown(&s), "今日はいい天気ですね？！・「今日」");
+    assert_eq!(
+        s.handle(Key::Enter).commit.as_deref(),
+        Some("今日はいい天気ですね？！・「今日」")
+    );
+}
+
+#[test]
 fn a_chosen_candidate_wins_later_inside_a_longer_sentence() {
     let learning = Arc::new(Memory::default());
     let dict = open();

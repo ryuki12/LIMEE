@@ -15,6 +15,7 @@ mod english;
 mod kana;
 mod live;
 mod selecting;
+mod symbols;
 mod typed;
 
 use live::Live;
@@ -25,7 +26,8 @@ const FULL_WIDTH_SPACE: &str = "\u{3000}";
 /// A key after the TSF layer has resolved modifiers and keyboard layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
-    /// A printable character typed without Ctrl or Alt (romaji letters, `-`, `,`, `.`, digits).
+    /// A printable character typed without Ctrl or Alt: romaji letters, digits and the
+    /// ASCII symbols the keyboard layout produces.
     Char(char),
     Backspace,
     Enter,

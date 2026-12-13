@@ -23,6 +23,7 @@ use crate::guard::{guard_key, guard_recovering};
 use crate::input_field::{FieldCache, keyboard_off, read_secret};
 use crate::keys::{KeyContext, Modifiers, Route, is_eaten, quiet_route, route};
 use crate::lang_bar::InputModeIndicator;
+use crate::layout_char::typed_char;
 use crate::state::{Shared, StaOnly};
 
 struct Activation {
@@ -65,6 +66,15 @@ fn is_down(vk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY) -> bool
     // The high bit of GetKeyState is "currently down".
     // SAFETY: COM call on interfaces held by this service; arguments outlive the call.
     unsafe { GetKeyState(i32::from(vk.0)) < 0 }
+}
+
+/// What the layout types for the key, asked only when a symbol is possible: Ctrl and
+/// Alt turn the key into a shortcut, whatever the layout would have typed.
+fn layout_symbol(vk: u32, lparam: LPARAM, mods: Modifiers) -> Option<char> {
+    if mods.ctrl || mods.alt {
+        return None;
+    }
+    typed_char(vk, lparam.0)
 }
 
 fn read_modifiers() -> Modifiers {
@@ -166,9 +176,10 @@ impl LimeTextService_Impl {
     /// The one decision `OnTestKeyDown` and `OnKeyDown` share. The field is
     /// only looked at for a key the IME would take: any other key reaches the
     /// application whatever the field is.
-    fn route_key(&self, pic: &Ref<ITfContext>, vk: u32) -> (Route, KeyContext) {
+    fn route_key(&self, pic: &Ref<ITfContext>, vk: u32, lparam: LPARAM) -> (Route, KeyContext) {
         let ctx = self.key_context();
-        let route = route(vk, read_modifiers(), ctx);
+        let mods = read_modifiers();
+        let route = route(vk, mods, layout_symbol(vk, lparam, mods), ctx);
         let inert = is_eaten(route, ctx)
             && pic
                 .ok()
@@ -277,9 +288,9 @@ impl ITfKeyEventSink_Impl for LimeTextService_Impl {
         self.guarded(|| Ok(()))
     }
 
-    fn OnTestKeyDown(&self, pic: Ref<ITfContext>, wparam: WPARAM, _lparam: LPARAM) -> Result<BOOL> {
+    fn OnTestKeyDown(&self, pic: Ref<ITfContext>, wparam: WPARAM, lparam: LPARAM) -> Result<BOOL> {
         self.guarded_key(|| {
-            let (route, ctx) = self.route_key(&pic, wparam.0 as u32);
+            let (route, ctx) = self.route_key(&pic, wparam.0 as u32, lparam);
             Ok(is_eaten(route, ctx).into())
         })
     }
@@ -290,8 +301,8 @@ impl ITfKeyEventSink_Impl for LimeTextService_Impl {
         self.guarded_key(|| Ok(false.into()))
     }
 
-    fn OnKeyDown(&self, pic: Ref<ITfContext>, wparam: WPARAM, _lparam: LPARAM) -> Result<BOOL> {
-        self.guarded_key(|| match self.route_key(&pic, wparam.0 as u32).0 {
+    fn OnKeyDown(&self, pic: Ref<ITfContext>, wparam: WPARAM, lparam: LPARAM) -> Result<BOOL> {
+        self.guarded_key(|| match self.route_key(&pic, wparam.0 as u32, lparam).0 {
             Route::Handle(key) => {
                 let context = pic.ok().map_err(|_| E_POINTER)?;
                 Ok(self.handle(context, key)?.into())

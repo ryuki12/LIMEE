@@ -17,6 +17,7 @@ pub mod guids;
 pub mod input_field;
 pub mod keys;
 pub mod lang_bar;
+pub mod layout_char;
 pub mod mode_icon;
 pub mod preedit;
 pub mod registry;

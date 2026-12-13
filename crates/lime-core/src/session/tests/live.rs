@@ -78,7 +78,7 @@ fn ctrl_delete_is_left_to_the_application() {
 fn a_character_that_cannot_be_composed_commits_and_passes_through() {
     let mut s = session();
     type_str(&mut s, "kyou");
-    let reaction = s.handle(Key::Char('!'));
+    let reaction = s.handle(Key::Char('é'));
     assert!(!reaction.consumed);
     assert_eq!(reaction.commit.as_deref(), Some("今日"));
     assert!(s.view().preedit.is_empty());

@@ -5,6 +5,7 @@ mod idle;
 mod learning;
 mod live;
 mod selecting;
+mod symbols;
 
 use std::sync::Arc;
 

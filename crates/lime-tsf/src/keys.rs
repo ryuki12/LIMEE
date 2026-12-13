@@ -123,17 +123,25 @@ fn plain_key(vk: u32) -> Option<Key> {
     }
 }
 
-/// Resolves a virtual key and the modifiers into a session key. `None` means
-/// the key is not one the IME defines.
-pub fn translate(vk: u32, mods: Modifiers) -> Option<Key> {
+/// The symbol the keyboard layout gave the key, if it is one the session knows.
+fn symbol_key(typed: Option<char>) -> Option<Key> {
+    typed.filter(char::is_ascii_punctuation).map(Key::Char)
+}
+
+/// Resolves a virtual key and the modifiers into a session key. `typed` is the
+/// character the keyboard layout produces for the key under these modifiers; it is
+/// only consulted for symbols, because letters and digits follow the virtual key
+/// (CapsLock must not turn `a` into a capital). `None` means the key is not one the
+/// IME defines.
+pub fn translate(vk: u32, mods: Modifiers, typed: Option<char>) -> Option<Key> {
     match (mods.ctrl, mods.alt, mods.shift) {
-        (false, false, false) => plain_key(vk),
+        (false, false, false) => plain_key(vk).or_else(|| symbol_key(typed)),
         (false, false, true) => match vk {
             VK_A..=VK_Z => char_for_key(vk).map(|c| Key::Char(c.to_ascii_uppercase())),
             VK_SPACE => Some(Key::ShiftSpace),
             VK_LEFT => Some(Key::ShiftLeft),
             VK_RIGHT => Some(Key::ShiftRight),
-            _ => None,
+            _ => symbol_key(typed),
         },
         (true, false, false) if vk == VK_DELETE => Some(Key::CtrlDelete),
         // Alt + ` toggles the mode on a US layout, where there is no 半角/全角 key.
@@ -161,8 +169,8 @@ pub fn would_consume(key: Key, ctx: KeyContext) -> bool {
 }
 
 /// The single decision `OnTestKeyDown` and `OnKeyDown` share.
-pub fn route(vk: u32, mods: Modifiers, ctx: KeyContext) -> Route {
-    match translate(vk, mods) {
+pub fn route(vk: u32, mods: Modifiers, typed: Option<char>, ctx: KeyContext) -> Route {
+    match translate(vk, mods, typed) {
         Some(key) => Route::Handle(key),
         None if ctx.composing && !is_modifier_key(vk) => Route::FinalizeAndPass,
         None => Route::Pass,
@@ -274,22 +282,22 @@ mod tests {
 
     #[test]
     fn typed_characters_become_char_keys() {
-        assert_eq!(translate(0x41, NONE), Some(Key::Char('a')));
-        assert_eq!(translate(0x5A, NONE), Some(Key::Char('z')));
-        assert_eq!(translate(0xBD, NONE), Some(Key::Char('-')));
-        assert_eq!(translate(0xBC, NONE), Some(Key::Char(',')));
-        assert_eq!(translate(0xBE, NONE), Some(Key::Char('.')));
-        assert_eq!(translate(0x30, NONE), Some(Key::Char('0')));
-        assert_eq!(translate(0x39, NONE), Some(Key::Char('9')));
+        assert_eq!(translate(0x41, NONE, None), Some(Key::Char('a')));
+        assert_eq!(translate(0x5A, NONE, None), Some(Key::Char('z')));
+        assert_eq!(translate(0xBD, NONE, None), Some(Key::Char('-')));
+        assert_eq!(translate(0xBC, NONE, None), Some(Key::Char(',')));
+        assert_eq!(translate(0xBE, NONE, None), Some(Key::Char('.')));
+        assert_eq!(translate(0x30, NONE, None), Some(Key::Char('0')));
+        assert_eq!(translate(0x39, NONE, None), Some(Key::Char('9')));
     }
 
     #[test]
     fn shifted_symbols_and_ctrl_alt_combinations_are_not_ours() {
-        assert_eq!(translate(0x31, SHIFT), None);
-        assert_eq!(translate(0x43, CTRL), None);
-        assert_eq!(translate(0x58, ALT), None);
-        assert_eq!(translate(VK_RETURN, ALT), None);
-        assert_eq!(translate(VK_BACK, CTRL), None);
+        assert_eq!(translate(0x31, SHIFT, None), None);
+        assert_eq!(translate(0x43, CTRL, None), None);
+        assert_eq!(translate(0x58, ALT, None), None);
+        assert_eq!(translate(VK_RETURN, ALT, None), None);
+        assert_eq!(translate(VK_BACK, CTRL, None), None);
     }
 
     #[test]
@@ -299,68 +307,143 @@ mod tests {
             ctrl: true,
             alt: false,
         };
-        assert_eq!(translate(0x41, SHIFT), Some(Key::Char('A')));
-        assert_eq!(translate(0x5A, SHIFT), Some(Key::Char('Z')));
-        assert_eq!(translate(0x47, ctrl_shift), None);
+        assert_eq!(translate(0x41, SHIFT, None), Some(Key::Char('A')));
+        assert_eq!(translate(0x5A, SHIFT, None), Some(Key::Char('Z')));
+        assert_eq!(translate(0x47, ctrl_shift, None), None);
     }
 
     #[test]
     fn editing_and_navigation_keys_are_translated() {
-        assert_eq!(translate(VK_BACK, NONE), Some(Key::Backspace));
-        assert_eq!(translate(VK_RETURN, NONE), Some(Key::Enter));
-        assert_eq!(translate(VK_ESCAPE, NONE), Some(Key::Escape));
-        assert_eq!(translate(VK_SPACE, NONE), Some(Key::Space));
-        assert_eq!(translate(VK_SPACE, SHIFT), Some(Key::ShiftSpace));
-        assert_eq!(translate(VK_UP, NONE), Some(Key::Up));
-        assert_eq!(translate(VK_DOWN, NONE), Some(Key::Down));
-        assert_eq!(translate(VK_LEFT, NONE), Some(Key::Left));
-        assert_eq!(translate(VK_RIGHT, NONE), Some(Key::Right));
-        assert_eq!(translate(VK_LEFT, SHIFT), Some(Key::ShiftLeft));
-        assert_eq!(translate(VK_RIGHT, SHIFT), Some(Key::ShiftRight));
-        assert_eq!(translate(VK_UP, SHIFT), None);
+        assert_eq!(translate(VK_BACK, NONE, None), Some(Key::Backspace));
+        assert_eq!(translate(VK_RETURN, NONE, None), Some(Key::Enter));
+        assert_eq!(translate(VK_ESCAPE, NONE, None), Some(Key::Escape));
+        assert_eq!(translate(VK_SPACE, NONE, None), Some(Key::Space));
+        assert_eq!(translate(VK_SPACE, SHIFT, None), Some(Key::ShiftSpace));
+        assert_eq!(translate(VK_UP, NONE, None), Some(Key::Up));
+        assert_eq!(translate(VK_DOWN, NONE, None), Some(Key::Down));
+        assert_eq!(translate(VK_LEFT, NONE, None), Some(Key::Left));
+        assert_eq!(translate(VK_RIGHT, NONE, None), Some(Key::Right));
+        assert_eq!(translate(VK_LEFT, SHIFT, None), Some(Key::ShiftLeft));
+        assert_eq!(translate(VK_RIGHT, SHIFT, None), Some(Key::ShiftRight));
+        assert_eq!(translate(VK_UP, SHIFT, None), None);
     }
 
     #[test]
     fn henkan_muhenkan_and_function_keys_are_translated() {
-        assert_eq!(translate(VK_CONVERT, NONE), Some(Key::Henkan));
-        assert_eq!(translate(VK_NONCONVERT, NONE), Some(Key::Muhenkan));
+        assert_eq!(translate(VK_CONVERT, NONE, None), Some(Key::Henkan));
+        assert_eq!(translate(VK_NONCONVERT, NONE, None), Some(Key::Muhenkan));
         assert_eq!(
-            translate(VK_F6, NONE),
+            translate(VK_F6, NONE, None),
             Some(Key::Function(FunctionKey::Hiragana))
         );
         assert_eq!(
-            translate(VK_F7, NONE),
+            translate(VK_F7, NONE, None),
             Some(Key::Function(FunctionKey::FullKatakana))
         );
         assert_eq!(
-            translate(VK_F8, NONE),
+            translate(VK_F8, NONE, None),
             Some(Key::Function(FunctionKey::HalfKatakana))
         );
         assert_eq!(
-            translate(VK_F9, NONE),
+            translate(VK_F9, NONE, None),
             Some(Key::Function(FunctionKey::FullAlphanumeric))
         );
         assert_eq!(
-            translate(VK_F10, NONE),
+            translate(VK_F10, NONE, None),
             Some(Key::Function(FunctionKey::HalfAlphanumeric))
         );
-        assert_eq!(translate(0x74, NONE), None);
-        assert_eq!(translate(0x7A, NONE), None);
+        assert_eq!(translate(0x74, NONE, None), None);
+        assert_eq!(translate(0x7A, NONE, None), None);
     }
 
     #[test]
     fn mode_toggle_keys_are_translated() {
         for vk in [VK_KANJI, VK_OEM_AUTO, VK_OEM_ENLW] {
-            assert_eq!(translate(vk, NONE), Some(Key::ToggleMode), "vk {vk:#x}");
+            assert_eq!(
+                translate(vk, NONE, None),
+                Some(Key::ToggleMode),
+                "vk {vk:#x}"
+            );
         }
-        assert_eq!(translate(VK_OEM_3, ALT), Some(Key::ToggleMode));
-        assert_eq!(translate(VK_OEM_3, NONE), None);
+        assert_eq!(translate(VK_OEM_3, ALT, None), Some(Key::ToggleMode));
+        assert_eq!(translate(VK_OEM_3, NONE, None), None);
     }
 
     #[test]
     fn ctrl_delete_is_translated_but_plain_delete_is_not() {
-        assert_eq!(translate(VK_DELETE, CTRL), Some(Key::CtrlDelete));
-        assert_eq!(translate(VK_DELETE, NONE), None);
+        assert_eq!(translate(VK_DELETE, CTRL, None), Some(Key::CtrlDelete));
+        assert_eq!(translate(VK_DELETE, NONE, None), None);
+    }
+
+    #[test]
+    fn layout_symbols_become_char_keys_with_or_without_shift() {
+        let us = [
+            (0xBF, SHIFT, '?'),
+            (0xDB, NONE, '['),
+            (0xDD, NONE, ']'),
+            (0xC0, SHIFT, '~'),
+            (0xDE, NONE, '\''),
+            (0xDE, SHIFT, '"'),
+            (0xDC, NONE, '\\'),
+            (0xC0, NONE, '`'),
+            (0xBB, SHIFT, '+'),
+            (0xBA, SHIFT, ':'),
+        ];
+        for (vk, mods, c) in us {
+            assert_eq!(translate(vk, mods, Some(c)), Some(Key::Char(c)), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn shifted_digits_follow_the_layout() {
+        assert_eq!(translate(0x31, SHIFT, Some('!')), Some(Key::Char('!')));
+        assert_eq!(translate(0x32, SHIFT, Some('@')), Some(Key::Char('@')));
+        assert_eq!(translate(0x32, SHIFT, Some('"')), Some(Key::Char('"')));
+    }
+
+    #[test]
+    fn letters_digits_and_the_three_romaji_symbols_ignore_the_layout() {
+        assert_eq!(translate(0x41, NONE, Some('q')), Some(Key::Char('a')));
+        assert_eq!(translate(0x41, SHIFT, Some('a')), Some(Key::Char('A')));
+        assert_eq!(translate(0x31, NONE, Some('&')), Some(Key::Char('1')));
+        assert_eq!(
+            translate(VK_OEM_MINUS, NONE, Some('=')),
+            Some(Key::Char('-'))
+        );
+        assert_eq!(
+            translate(VK_OEM_COMMA, NONE, Some(';')),
+            Some(Key::Char(','))
+        );
+        assert_eq!(
+            translate(VK_OEM_PERIOD, NONE, Some(':')),
+            Some(Key::Char('.'))
+        );
+    }
+
+    #[test]
+    fn a_layout_character_that_is_no_ascii_symbol_is_not_ours() {
+        for typed in [
+            None,
+            Some('a'),
+            Some('5'),
+            Some(' '),
+            Some('\u{9}'),
+            Some('é'),
+        ] {
+            assert_eq!(translate(0xDB, NONE, typed), None, "{typed:?}");
+        }
+    }
+
+    #[test]
+    fn ctrl_and_alt_keep_layout_symbols_away() {
+        let altgr = Modifiers {
+            shift: false,
+            ctrl: true,
+            alt: true,
+        };
+        for mods in [CTRL, ALT, altgr] {
+            assert_eq!(translate(0xDB, mods, Some('[')), None, "{mods:?}");
+        }
     }
 
     #[test]
@@ -411,35 +494,43 @@ mod tests {
 
     #[test]
     fn untranslated_keys_finalize_only_while_composing() {
-        assert_eq!(route(0x09, NONE, TYPING), Route::FinalizeAndPass);
-        assert_eq!(route(0x43, CTRL, TYPING), Route::FinalizeAndPass);
-        assert_eq!(route(0x31, SHIFT, TYPING), Route::FinalizeAndPass);
-        assert_eq!(route(0x09, NONE, IDLE_JA), Route::Pass);
-        assert_eq!(route(0x43, CTRL, IDLE_JA), Route::Pass);
+        assert_eq!(route(0x09, NONE, None, TYPING), Route::FinalizeAndPass);
+        assert_eq!(route(0x43, CTRL, None, TYPING), Route::FinalizeAndPass);
+        assert_eq!(route(0x24, CTRL, None, TYPING), Route::FinalizeAndPass);
+        assert_eq!(route(0x09, NONE, None, IDLE_JA), Route::Pass);
+        assert_eq!(route(0x43, CTRL, None, IDLE_JA), Route::Pass);
     }
 
     #[test]
     fn bare_modifier_presses_never_end_a_composition() {
         for vk in [0x10, 0x11, 0x12, 0x14, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5] {
-            assert_eq!(route(vk, SHIFT, TYPING), Route::Pass, "vk {vk:#x}");
-            assert_eq!(route(vk, NONE, TYPING), Route::Pass, "vk {vk:#x}");
+            assert_eq!(route(vk, SHIFT, None, TYPING), Route::Pass, "vk {vk:#x}");
+            assert_eq!(route(vk, NONE, None, TYPING), Route::Pass, "vk {vk:#x}");
         }
     }
 
     #[test]
     fn test_key_down_agrees_with_the_route() {
-        let a = route(0x41, NONE, IDLE_JA);
+        let a = route(0x41, NONE, None, IDLE_JA);
         assert!(is_eaten(a, IDLE_JA));
-        let digit = route(0x35, NONE, IDLE_JA);
+        let digit = route(0x35, NONE, None, IDLE_JA);
         assert!(!is_eaten(digit, IDLE_JA));
-        let tab = route(0x09, NONE, TYPING);
+        let tab = route(0x09, NONE, None, TYPING);
         assert!(is_eaten(tab, TYPING));
-        let shifted = route(0x47, SHIFT, IDLE_JA);
+        let shifted = route(0x47, SHIFT, None, IDLE_JA);
         assert!(is_eaten(shifted, IDLE_JA));
-        let shifted_alnum = route(0x47, SHIFT, IDLE_EN);
+        let shifted_alnum = route(0x47, SHIFT, None, IDLE_EN);
         assert!(!is_eaten(shifted_alnum, IDLE_EN));
-        let tab_idle = route(0x09, NONE, IDLE_JA);
+        let tab_idle = route(0x09, NONE, None, IDLE_JA);
         assert!(!is_eaten(tab_idle, IDLE_JA));
+    }
+
+    #[test]
+    fn symbols_are_eaten_in_japanese_mode_only() {
+        let question = route(0xBF, SHIFT, Some('?'), IDLE_JA);
+        assert_eq!(question, Route::Handle(Key::Char('?')));
+        assert!(is_eaten(question, IDLE_JA));
+        assert!(!is_eaten(route(0xBF, SHIFT, Some('?'), IDLE_EN), IDLE_EN));
     }
 
     #[test]

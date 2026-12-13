@@ -6,6 +6,7 @@ use crate::romaji::RomajiConverter;
 
 use super::kana;
 use super::selecting;
+use super::symbols;
 use super::typed::{Run, Typed, Unit};
 use super::{Ctx, FunctionKey, Key, PreeditSegment, SegmentStyle, State, Step};
 
@@ -29,11 +30,11 @@ pub(super) struct Live {
 
 /// A capital starts an alphabet run, as Shift+letter does in other IMEs.
 fn starts_composition(c: char) -> bool {
-    c.is_ascii_alphabetic() || matches!(c, '-' | ',' | '.')
+    c.is_ascii_alphabetic() || matches!(c, '-' | ',' | '.') || symbols::full_width(c).is_some()
 }
 
 fn accepts(c: char) -> bool {
-    starts_composition(c) || c == '\'' || c.is_ascii_digit()
+    starts_composition(c) || c.is_ascii_digit()
 }
 
 fn forces_typed_letters(key: FunctionKey) -> bool {
@@ -63,14 +64,23 @@ impl Live {
 
     fn typed(mut self, c: char, ctx: &Ctx) -> Live {
         if c.is_ascii_uppercase() || self.typed.in_alphabet_run() {
-            self.push_literal(c, Run::Alphabet);
+            self.push_literal(c, c, Run::Alphabet);
         } else if c.is_ascii_digit() {
-            self.push_literal(c, Run::Romaji);
+            self.push_literal(c, c, Run::Romaji);
+        } else if let Some(full) = self.symbol_form(c) {
+            self.push_literal(c, full, Run::Romaji);
         } else {
             self.push_romaji(c);
         }
         self.rendering = Rendering::Converted;
         self.reconvert(ctx)
+    }
+
+    /// The full-width form of `c`, unless the romaji table takes it: a lone `n` makes
+    /// an apostrophe the separator in `kan'i`.
+    fn symbol_form(&self, c: char) -> Option<char> {
+        let separates_hatsuon = c == '\'' && self.romaji.pending() == "n";
+        symbols::full_width(c).filter(|_| !separates_hatsuon)
     }
 
     fn push_romaji(&mut self, c: char) {
@@ -92,13 +102,14 @@ impl Live {
         }
     }
 
-    fn push_literal(&mut self, c: char, run: Run) {
+    /// Appends `shown` for the keystroke `raw`.
+    fn push_literal(&mut self, raw: char, shown: char, run: Run) {
         self.settle();
-        self.romaji.push_literal(c);
+        self.romaji.push_literal(shown);
         self.typed.push(Unit {
             run,
-            raw: c.to_string(),
-            kana: c.to_string(),
+            raw: raw.to_string(),
+            kana: shown.to_string(),
         });
     }
 
