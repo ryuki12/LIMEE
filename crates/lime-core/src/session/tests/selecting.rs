@@ -199,8 +199,8 @@ fn shift_left_shrinks_the_focused_segment_and_reconverts_the_rest() {
     assert_eq!(
         texts(&s.view()),
         [
-            ("木し", SegmentStyle::Focused),
-            ("ゃ", SegmentStyle::Converted),
+            ("木", SegmentStyle::Focused),
+            ("社", SegmentStyle::Converted),
             ("の", SegmentStyle::Converted)
         ]
     );

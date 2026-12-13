@@ -7,6 +7,7 @@ use crate::learning::raw_input_key;
 use super::candidates;
 use super::english;
 use super::live::Live;
+use super::resize::{Resize, split_for};
 use super::typed::Typed;
 use super::unit;
 use super::{CandidateList, Ctx, Key, PreeditSegment, Reaction, SegmentStyle, State, Step};
@@ -46,11 +47,6 @@ pub(super) struct Selecting {
     segments: Vec<Chosen>,
     focus: usize,
     pub(super) list: CandidateList,
-}
-
-enum Resize {
-    Shrink,
-    Extend,
 }
 
 pub(super) fn open(live: Live, ctx: &Ctx) -> Step {
@@ -232,22 +228,6 @@ fn raw_of(typed: &Typed, segments: &[Chosen], index: usize) -> Option<String> {
         .map(|c| c.reading.chars().count())
         .sum();
     typed.raw_of_span(start, segments[index].reading.chars().count())
-}
-
-/// New focused reading and the text after it, or `None` when it cannot move that way.
-fn split_for(how: Resize, focused: &str, after: &str) -> Option<(String, String)> {
-    match how {
-        Resize::Shrink => {
-            let last = focused.chars().next_back()?;
-            let keep = focused.len() - last.len_utf8();
-            (keep > 0).then(|| (focused[..keep].to_string(), format!("{last}{after}")))
-        }
-        Resize::Extend => {
-            let first = after.chars().next()?;
-            let rest = &after[first.len_utf8()..];
-            Some((format!("{focused}{first}"), rest.to_string()))
-        }
-    }
 }
 
 pub(super) fn on_key(sel: Selecting, key: Key, ctx: &Ctx) -> Step {

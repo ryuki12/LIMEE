@@ -14,6 +14,7 @@ mod candidates;
 mod english;
 mod kana;
 mod live;
+mod resize;
 mod selecting;
 mod symbols;
 mod typed;
