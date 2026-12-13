@@ -3,6 +3,8 @@
 //! This is the one place that knows which keystrokes produced which kana, so
 //! Backspace, F9/F10 and the candidate list's typed-letter forms all agree.
 
+use crate::romaji::base_spelling;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Run {
     /// Romaji turned into kana (and digits typed between kana).
@@ -17,6 +19,27 @@ pub(super) struct Unit {
     pub run: Run,
     pub raw: String,
     pub kana: String,
+}
+
+impl Unit {
+    /// The unit left after Backspace takes its last kana; `None` when nothing is
+    /// left. Re-spelling from the table is why a stale `tye` never outlives ち.
+    pub fn without_last_kana(&self) -> Option<Unit> {
+        let mut rest = self.kana.clone();
+        rest.pop();
+        if rest.is_empty() {
+            return None;
+        }
+        let raw = match self.run {
+            Run::Romaji => base_spelling(&rest).map_or_else(|| rest.clone(), str::to_string),
+            Run::Alphabet => rest.clone(),
+        };
+        Some(Unit {
+            run: self.run,
+            raw,
+            kana: rest,
+        })
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -119,6 +142,14 @@ mod tests {
     fn a_span_that_touches_an_alphabet_run_has_no_keystrokes() {
         assert_eq!(typed().raw_of_span(2, 2), None);
         assert_eq!(typed().raw_of_span(3, 1), None);
+    }
+
+    #[test]
+    fn the_last_kana_of_a_unit_can_be_taken_off() {
+        let rest = unit(Run::Romaji, "tye", "ちぇ").without_last_kana();
+        let rest = rest.expect("ち is left");
+        assert_eq!((rest.raw.as_str(), rest.kana.as_str()), ("ti", "ち"));
+        assert!(unit(Run::Romaji, "ti", "ち").without_last_kana().is_none());
     }
 
     #[test]

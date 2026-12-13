@@ -204,3 +204,64 @@ fn nn_shows_hatsuon_immediately_and_nna_continues_with_a_vowel() {
     type_str(&mut s, "a");
     assert_eq!(preedit_text(&s), "んあ");
 }
+
+#[test]
+fn backspace_removes_one_kana_of_a_contracted_sound() {
+    let mut s = session();
+    type_str(&mut s, "tye");
+    assert_eq!(preedit_text(&s), "ちぇ");
+    s.handle(Key::Backspace);
+    assert_eq!(preedit_text(&s), "ち");
+    s.handle(Key::Backspace);
+    assert!(s.view().preedit.is_empty());
+}
+
+#[test]
+fn typing_after_a_partial_backspace_continues_normally() {
+    let mut s = session();
+    type_str(&mut s, "tye");
+    s.handle(Key::Backspace);
+    type_str(&mut s, "ya");
+    assert_eq!(preedit_text(&s), "ちや");
+}
+
+#[test]
+fn f10_after_a_partial_backspace_shows_the_base_spelling_of_what_is_left() {
+    let mut s = session();
+    type_str(&mut s, "kya");
+    s.handle(Key::Backspace);
+    assert_eq!(preedit_text(&s), "木");
+    s.handle(Key::Function(FunctionKey::HalfAlphanumeric));
+    assert_eq!(preedit_text(&s), "ki");
+}
+
+#[test]
+fn candidate_letters_after_a_partial_backspace_match_the_kana_left() {
+    let mut s = session();
+    type_str(&mut s, "kya");
+    s.handle(Key::Backspace);
+    s.handle(Key::Space);
+    let list = s.view().candidates.expect("candidates").items;
+    assert!(list.iter().any(|c| c == "ki"), "{list:?}");
+    assert!(!list.iter().any(|c| c.contains("kya")), "{list:?}");
+}
+
+#[test]
+fn learned_letters_after_a_partial_backspace_use_the_kana_left() {
+    let learning = Arc::new(MemoryLearning::default());
+    let mut s = session_with(learning.clone());
+    type_str(&mut s, "tye");
+    s.handle(Key::Backspace);
+    s.handle(Key::Function(FunctionKey::HalfAlphanumeric));
+    assert_eq!(s.handle(Key::Enter).commit.as_deref(), Some("ti"));
+    assert_eq!(
+        learning
+            .lookup(&crate::learning::raw_input_key("ti"))
+            .as_deref(),
+        Some("ti")
+    );
+    assert_eq!(
+        learning.lookup(&crate::learning::raw_input_key("tye")),
+        None
+    );
+}

@@ -30,6 +30,12 @@ fn lookup(romaji: &str) -> Option<&'static str> {
     TABLE.iter().find(|(k, _)| *k == romaji).map(|(_, v)| *v)
 }
 
+/// The first spelling listed for `kana`, so that a kana left over from a longer
+/// sound (ち from ちぇ) is given one fixed spelling instead of the typed one.
+pub(crate) fn base_spelling(kana: &str) -> Option<&'static str> {
+    TABLE.iter().find(|(_, v)| *v == kana).map(|(k, _)| *k)
+}
+
 fn is_proper_prefix(romaji: &str) -> bool {
     TABLE
         .iter()

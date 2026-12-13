@@ -166,14 +166,15 @@ impl Live {
         self.reconvert(ctx)
     }
 
-    /// Deletes a pending letter or else a kana; `None` when nothing is left.
+    /// Deletes a pending letter or else one kana; `None` when nothing is left.
     fn backspace(mut self, ctx: &Ctx) -> Option<Live> {
         if !self.romaji.pending().is_empty() {
             self.romaji.backspace();
         } else if let Some(unit) = self.typed.pop() {
-            unit.kana.chars().for_each(|_| {
-                self.romaji.backspace();
-            });
+            self.romaji.backspace();
+            if let Some(rest) = unit.without_last_kana() {
+                self.typed.push(rest);
+            }
         }
         self.rendering = Rendering::Converted;
         (!self.romaji.is_empty()).then(|| self.reconvert(ctx))
