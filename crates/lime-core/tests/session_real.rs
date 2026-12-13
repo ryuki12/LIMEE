@@ -86,3 +86,16 @@ fn a_chosen_candidate_wins_later_inside_a_longer_sentence() {
     let text = shown(&next);
     assert_eq!(text.matches(&other).count(), 2, "{text}");
 }
+
+#[test]
+fn a_one_char_choice_does_not_change_the_particle_in_a_sentence() {
+    let learning = Arc::new(Memory::default());
+    learning.record("は", "派");
+    let mut alone = Session::new(open(), learning.clone());
+    type_str(&mut alone, "ha");
+    assert_eq!(shown(&alone), "派");
+
+    let mut s = Session::new(open(), learning);
+    type_str(&mut s, "kyouhaiitenki");
+    assert_eq!(shown(&s), "今日はいい天気");
+}

@@ -56,6 +56,15 @@ fn a_learned_choice_wins_inside_a_longer_sentence() {
 }
 
 #[test]
+fn a_one_char_choice_is_not_applied_inside_a_longer_text() {
+    let (learning, mut s) = shared();
+    pick_and_commit(&mut s, "ha", &[Key::Space]);
+    assert!(learning.lookup("は").is_some());
+    type_str(&mut s, "kishanoha");
+    assert_eq!(preedit_text(&s), "記者のは");
+}
+
+#[test]
 fn a_katakana_choice_missing_from_the_dictionary_is_learned_too() {
     let (_, mut s) = shared();
     let committed = pick_and_commit(&mut s, "kisha", &[Key::Up]);

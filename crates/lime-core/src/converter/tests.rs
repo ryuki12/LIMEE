@@ -168,6 +168,34 @@ mod learned {
     }
 
     #[test]
+    fn a_one_char_reading_is_learned_only_when_it_is_the_whole_input() {
+        let learning = MemoryLearning::default();
+        learning.record("は", "派");
+        assert_eq!(text(&convert_with(&learning, "は")), "派");
+        assert_eq!(
+            text(&convert_with(&learning, "きしゃのはです")),
+            "木社のはです"
+        );
+    }
+
+    #[test]
+    fn a_learned_one_char_surface_missing_from_the_dictionary_makes_no_edge_in_a_sentence() {
+        let learning = MemoryLearning::default();
+        learning.record("は", "ハ");
+        assert_eq!(text(&convert_with(&learning, "はの")), "はの");
+    }
+
+    #[test]
+    fn a_two_char_reading_is_learned_inside_a_sentence() {
+        let learning = MemoryLearning::default();
+        learning.record("のは", "野派");
+        assert_eq!(
+            text(&convert_with(&learning, "きしゃのはです")),
+            "木社野派です"
+        );
+    }
+
+    #[test]
     fn learning_applies_only_to_the_exact_reading() {
         let learning = MemoryLearning::default();
         learning.record("きしゃ", "貴社");
