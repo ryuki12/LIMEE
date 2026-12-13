@@ -30,6 +30,12 @@ fn lookup(romaji: &str) -> Option<&'static str> {
     TABLE.iter().find(|(k, _)| *k == romaji).map(|(_, v)| *v)
 }
 
+/// The first spelling listed for `kana`, so that a kana left over from a longer
+/// sound (ち from ちぇ) is given one fixed spelling instead of the typed one.
+pub(crate) fn base_spelling(kana: &str) -> Option<&'static str> {
+    TABLE.iter().find(|(_, v)| *v == kana).map(|(k, _)| *k)
+}
+
 fn is_proper_prefix(romaji: &str) -> bool {
     TABLE
         .iter()
@@ -134,8 +140,60 @@ impl RomajiConverter {
 }
 
 #[cfg(test)]
+#[path = "romaji_ms_ime_table.rs"]
+mod ms_ime_table;
+
+#[cfg(test)]
 mod tests {
+    use super::ms_ime_table::MS_IME;
     use super::*;
+
+    /// Entries LIMEE accepts although the MS-IME 2000 chart lacks them.
+    const EXTRAS: &[&str] = &[
+        "kwa", "kwi", "kwu", "kwe", "kwo", "xtsu", "wyi", "wye", "-", ",", ".",
+    ];
+
+    fn ms_ime_pairs() -> Vec<(&'static str, &'static str)> {
+        MS_IME
+            .iter()
+            .flat_map(|(kana, keys)| keys.split(' ').map(move |k| (k, *kana)))
+            .collect()
+    }
+
+    #[test]
+    fn every_ms_ime_spelling_converts() {
+        for (romaji, kana) in ms_ime_pairs() {
+            assert_eq!(typed_kana(romaji), kana, "{romaji}");
+        }
+    }
+
+    #[test]
+    fn table_has_only_ms_ime_spellings_and_known_extras() {
+        let chart: Vec<&str> = ms_ime_pairs().iter().map(|(k, _)| *k).collect();
+        for (key, _) in TABLE {
+            assert!(
+                chart.contains(key) || EXTRAS.contains(key),
+                "{key} is not in the MS-IME chart"
+            );
+        }
+    }
+
+    #[test]
+    fn kw_row_converts() {
+        assert_eq!(typed_kana("kwa"), "くぁ");
+        assert_eq!(typed_kana("kwi"), "くぃ");
+        assert_eq!(typed_kana("kwu"), "くぅ");
+        assert_eq!(typed_kana("kwe"), "くぇ");
+        assert_eq!(typed_kana("kwo"), "くぉ");
+    }
+
+    #[test]
+    fn sokuon_still_works_with_new_spellings() {
+        assert_eq!(typed_kana("cca"), "っか");
+        assert_eq!(typed_kana("qqu"), "っく");
+        assert_eq!(typed_kana("matchi"), "まっち");
+        assert_eq!(typed_kana("ffyu"), "っふゅ");
+    }
 
     fn type_all(s: &str) -> RomajiConverter {
         let mut r = RomajiConverter::new();
