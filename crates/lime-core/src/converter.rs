@@ -5,7 +5,9 @@
 //! The cheapest path's words are then grouped into bunsetsu (`bunsetsu`).
 
 mod bunsetsu;
+mod constrained;
 mod learned;
+mod target;
 
 pub use bunsetsu::{MIN_HEAD_CHARS_TO_LEARN_ALONE, Segment, Word};
 
@@ -39,6 +41,11 @@ struct Node {
     total: i32,
     prev: u32,
     next_ending_here: u32,
+    /// Where the edge ends in the text a constrained conversion spells, in chars of the
+    /// folded text; 0 in a conversion that spells nothing in particular.
+    target_end: usize,
+    /// The kana as the text writes it, for an edge that stands for a kana of the reading.
+    shown: Option<char>,
 }
 
 /// Cheapest way to reach the start of a word whose left id is `left_id`.
@@ -75,6 +82,23 @@ impl Lattice {
         self.ending_at[end] = self.nodes.len() as u32;
         self.nodes.push(node);
     }
+
+    /// Where in the text a path can be when it reaches byte `start` of the reading.
+    fn states_at(&self, start: usize, states: &mut Vec<usize>) {
+        states.clear();
+        if start == 0 {
+            states.push(0);
+            return;
+        }
+        let mut cursor = self.ending_at[start];
+        while cursor != NO_NODE {
+            let node = &self.nodes[cursor as usize];
+            if !states.contains(&node.target_end) {
+                states.push(node.target_end);
+            }
+            cursor = node.next_ending_here;
+        }
+    }
 }
 
 impl<'a> Converter<'a> {
@@ -94,8 +118,9 @@ impl<'a> Converter<'a> {
         }
     }
 
-    /// Cheapest predecessor for a word with `left_id` starting at `start`.
-    fn reach(&self, lattice: &Lattice, start: usize, left_id: u16) -> Reach {
+    /// Cheapest predecessor for a word with `left_id` starting at byte `start` of the reading
+    /// and char `at` of the text.
+    fn reach(&self, lattice: &Lattice, (start, at): (usize, usize), left_id: u16) -> Reach {
         if start == 0 {
             let cost = self.dict.connection_cost(BOUNDARY_POS, left_id);
             return Reach {
@@ -113,7 +138,7 @@ impl<'a> Converter<'a> {
         while cursor != NO_NODE {
             let node = &lattice.nodes[cursor as usize];
             let cost = node.total + self.dict.connection_cost(node.right_id, left_id);
-            if cost < best.cost {
+            if node.target_end == at && cost < best.cost {
                 best = Reach {
                     left_id,
                     cost,
@@ -129,13 +154,13 @@ impl<'a> Converter<'a> {
         &self,
         lattice: &Lattice,
         memo: &mut Vec<Reach>,
-        start: usize,
+        place: (usize, usize),
         left_id: u16,
     ) -> Reach {
         if let Some(hit) = memo.iter().find(|r| r.left_id == left_id) {
             return *hit;
         }
-        let reach = self.reach(lattice, start, left_id);
+        let reach = self.reach(lattice, place, left_id);
         memo.push(reach);
         reach
     }
@@ -148,7 +173,7 @@ impl<'a> Converter<'a> {
             if !kana.is_char_boundary(end) {
                 continue;
             }
-            let reach = self.reach_cached(lattice, memo, start, entry.left_id);
+            let reach = self.reach_cached(lattice, memo, (start, 0), entry.left_id);
             let node = Node {
                 start,
                 source: Source::Entry(entry.index()),
@@ -158,11 +183,13 @@ impl<'a> Converter<'a> {
                 total: reach.cost + i32::from(entry.cost),
                 prev: reach.prev,
                 next_ending_here: NO_NODE,
+                target_end: 0,
+                shown: None,
             };
             lattice.push(end, node);
         }
         for name in self.names_at(kana, start) {
-            let reach = self.reach_cached(lattice, memo, start, name.left_id);
+            let reach = self.reach_cached(lattice, memo, (start, 0), name.left_id);
             lattice.learned.push(name.surface);
             let node = Node {
                 start,
@@ -173,11 +200,13 @@ impl<'a> Converter<'a> {
                 total: reach.cost + name.cost,
                 prev: reach.prev,
                 next_ending_here: NO_NODE,
+                target_end: 0,
+                shown: None,
             };
             lattice.push(start + name.len, node);
         }
         let unknown = self.dict.unknown_pos();
-        let reach = self.reach_cached(lattice, memo, start, unknown);
+        let reach = self.reach_cached(lattice, memo, (start, 0), unknown);
         let width = rest.chars().next().map_or(0, char::len_utf8);
         lattice.push(
             start + width,
@@ -190,6 +219,8 @@ impl<'a> Converter<'a> {
                 total: reach.cost + UNKNOWN_CHAR_COST,
                 prev: reach.prev,
                 next_ending_here: NO_NODE,
+                target_end: 0,
+                shown: None,
             },
         );
     }
@@ -230,17 +261,18 @@ impl<'a> Converter<'a> {
         for (start, _) in kana.char_indices() {
             self.expand_from(&mut lattice, &mut memo, kana, start);
         }
-        let last = self.best_final_node(&lattice, kana.len());
+        let last = self.best_final_node(&lattice, kana.len(), 0);
         self.apply_learning(kana, self.path_words(&lattice, kana, last))
     }
 
-    fn best_final_node(&self, lattice: &Lattice, len: usize) -> u32 {
+    /// The cheapest edge that ends the reading, at char `at` of the text.
+    fn best_final_node(&self, lattice: &Lattice, len: usize, at: usize) -> u32 {
         let mut best = (i32::MAX, NO_NODE);
         let mut cursor = lattice.ending_at[len];
         while cursor != NO_NODE {
             let node = &lattice.nodes[cursor as usize];
             let total = node.total + self.dict.connection_cost(node.right_id, BOUNDARY_POS);
-            if total < best.0 {
+            if node.target_end == at && total < best.0 {
                 best = (total, cursor);
             }
             cursor = node.next_ending_here;
@@ -248,11 +280,11 @@ impl<'a> Converter<'a> {
         best.1
     }
 
-    fn surface_of(&self, lattice: &Lattice, source: Source, reading: &str) -> String {
-        match source {
+    fn surface_of(&self, lattice: &Lattice, node: &Node, reading: &str) -> String {
+        match node.source {
             Source::Entry(index) => self.dict.surface(index).to_string(),
             Source::Learned(index) => lattice.learned[index].clone(),
-            Source::Unknown => reading.to_string(),
+            Source::Unknown => node.shown.map_or_else(|| reading.to_string(), String::from),
         }
     }
 
@@ -266,7 +298,7 @@ impl<'a> Converter<'a> {
         };
         Word {
             reading: reading.to_string(),
-            surface: self.surface_of(lattice, node.source, reading),
+            surface: self.surface_of(lattice, node, reading),
             left_id,
             right_id,
             cost: node.cost,
@@ -308,7 +340,8 @@ impl<'a> Converter<'a> {
             match out.last_mut() {
                 Some(word) if !known && !prev_known => {
                     word.reading.push_str(reading);
-                    word.surface.push_str(reading);
+                    word.surface
+                        .push_str(&self.surface_of(lattice, node, reading));
                     word.cost += node.cost;
                     self.set_unknown_kinds(word);
                 }
