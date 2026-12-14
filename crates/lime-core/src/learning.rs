@@ -1,4 +1,5 @@
-//! The user's own choices, which always beat the dictionary (docs/SPEC.md).
+//! The user's own choices, which take the place of the dictionary's text for a reading
+//! (docs/SPEC.md).
 
 /// Where learned conversions live. Implementations must be safe to share
 /// across threads; the SQLite one is also shared across processes.

@@ -5,11 +5,11 @@
 //! The cheapest path's words are then grouped into bunsetsu (`bunsetsu`).
 
 mod bunsetsu;
+mod learned;
 
 pub use bunsetsu::{MIN_HEAD_CHARS_TO_LEARN_ALONE, Segment, Word};
 
 use crate::dict::{Dictionary, PosKind};
-use crate::learned::Learned;
 use crate::learning::{Learning, bunsetsu_key};
 
 /// Priced above any ordinary word so unknown text only wins where nothing covers it.
@@ -22,7 +22,7 @@ const NO_NODE: u32 = u32::MAX;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Source {
     Entry(usize),
-    /// Index into `Lattice::learned`: a user choice the dictionary has no word for.
+    /// Index into `Lattice::learned`: a name the user taught that the dictionary has no word for.
     Learned(usize),
     /// A char nothing covers, shown as typed.
     Unknown,
@@ -143,13 +143,11 @@ impl<'a> Converter<'a> {
     fn expand_from(&self, lattice: &mut Lattice, memo: &mut Vec<Reach>, kana: &str, start: usize) {
         memo.clear();
         let rest = &kana[start..];
-        let mut learned = self.learned_at(kana, start);
         for entry in self.dict.common_prefix(rest) {
             let end = start + entry.reading_len;
             if !kana.is_char_boundary(end) {
                 continue;
             }
-            let bonus = learned.claim(entry.reading_len, entry.surface());
             let reach = self.reach_cached(lattice, memo, start, entry.left_id);
             let node = Node {
                 start,
@@ -157,29 +155,28 @@ impl<'a> Converter<'a> {
                 left_id: entry.left_id,
                 right_id: entry.right_id,
                 cost: i32::from(entry.cost),
-                total: reach.cost + i32::from(entry.cost) - bonus,
+                total: reach.cost + i32::from(entry.cost),
                 prev: reach.prev,
                 next_ending_here: NO_NODE,
             };
             lattice.push(end, node);
         }
-        let unknown = self.dict.unknown_pos();
-        for hit in learned.unclaimed() {
-            let (left_id, right_id) = self.ids_of_reading(&rest[..hit.len]);
-            let reach = self.reach_cached(lattice, memo, start, left_id);
-            lattice.learned.push(hit.surface);
+        for name in self.names_at(kana, start) {
+            let reach = self.reach_cached(lattice, memo, start, name.left_id);
+            lattice.learned.push(name.surface);
             let node = Node {
                 start,
                 source: Source::Learned(lattice.learned.len() - 1),
-                left_id,
-                right_id,
-                cost: 0,
-                total: reach.cost - hit.bonus,
+                left_id: name.left_id,
+                right_id: name.right_id,
+                cost: name.cost,
+                total: reach.cost + name.cost,
                 prev: reach.prev,
                 next_ending_here: NO_NODE,
             };
-            lattice.push(start + hit.len, node);
+            lattice.push(start + name.len, node);
         }
+        let unknown = self.dict.unknown_pos();
         let reach = self.reach_cached(lattice, memo, start, unknown);
         let width = rest.chars().next().map_or(0, char::len_utf8);
         lattice.push(
@@ -195,24 +192,6 @@ impl<'a> Converter<'a> {
                 next_ending_here: NO_NODE,
             },
         );
-    }
-
-    /// Connection ids for a learned surface the dictionary has no word for: those of the
-    /// dictionary's own reading of it. The user's text then connects to its neighbours as
-    /// the words it replaces would; as an unknown word it would break the grammar around it.
-    fn ids_of_reading(&self, reading: &str) -> (u16, u16) {
-        let words = Converter::new(self.dict).words(reading);
-        match (words.first(), words.last()) {
-            (Some(first), Some(last)) => (first.left_id, last.right_id),
-            _ => (self.dict.unknown_pos(), self.dict.unknown_pos()),
-        }
-    }
-
-    fn learned_at(&self, kana: &str, start: usize) -> Learned {
-        match self.learning {
-            Some(learning) => Learned::at(learning, kana, start),
-            None => Learned::none(),
-        }
     }
 
     /// Splits `kana` into the cheapest sequence of words and groups them into bunsetsu;
@@ -252,7 +231,7 @@ impl<'a> Converter<'a> {
             self.expand_from(&mut lattice, &mut memo, kana, start);
         }
         let last = self.best_final_node(&lattice, kana.len());
-        self.path_words(&lattice, kana, last)
+        self.apply_learning(kana, self.path_words(&lattice, kana, last))
     }
 
     fn best_final_node(&self, lattice: &Lattice, len: usize) -> u32 {
@@ -279,8 +258,8 @@ impl<'a> Converter<'a> {
 
     fn word_of(&self, lattice: &Lattice, node: &Node, reading: &str) -> Word {
         let (left_id, right_id) = (node.left_id, node.right_id);
-        // Whatever the learned text was read as, the user chose it as text of its own, so it
-        // starts a bunsetsu instead of hanging on the word before it.
+        // A name is text of its own, so it starts a bunsetsu instead of hanging on the word
+        // before it, as a run of learned words does (see `learned::merged`).
         let head = match node.source {
             Source::Learned(_) => PosKind::Independent,
             _ => self.dict.pos_kind(left_id),

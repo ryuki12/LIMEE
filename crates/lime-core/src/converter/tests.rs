@@ -149,7 +149,7 @@ mod learned {
     }
 
     #[test]
-    fn a_learned_surface_missing_from_the_dictionary_becomes_an_edge() {
+    fn a_learned_surface_missing_from_the_dictionary_replaces_the_words_of_its_reading() {
         let learning = MemoryLearning::default();
         learning.record("きしゃ", "キシャ");
         let pairs = convert_with(&learning, "きしゃのきしゃ");
@@ -202,6 +202,78 @@ mod learned {
         learning.record("きしゃ", "貴社");
         assert_eq!(text(&convert_with(&learning, "きしゃの")), "貴社の");
         assert_eq!(text(&convert_with(&learning, "き")), "木");
+    }
+}
+
+mod learned_scope {
+    use super::*;
+    use crate::Learning;
+    use crate::testing::MemoryLearning;
+
+    const WORDS: [Word; 13] = [
+        ("あかい", "赤い", NOUN, NOUN, 100),
+        ("あ", "亜", NOUN, NOUN, 300),
+        ("かい", "貝", NOUN, NOUN, 2000),
+        ("かい", "会", NOUN, NOUN, 3000),
+        ("き", "木", NOUN, NOUN, 10),
+        ("しゃ", "社", NOUN, NOUN, 10),
+        ("きしゃ", "記者", NOUN, NOUN, 100),
+        ("の", "の", NOUN, NOUN, 100),
+        ("は", "は", NOUN, NOUN, 100),
+        ("てら", "寺", NOUN, NOUN, 100),
+        ("じは", "慈波", NOUN, NOUN, 50),
+        ("じ", "字", NOUN, NOUN, 100),
+        ("て", "手", NOUN, NOUN, 100),
+    ];
+
+    fn convert_with(learning: &MemoryLearning, kana: &str) -> String {
+        let d = dict(&WORDS, 2, &[], NOUN);
+        let segments = Converter::with_learning(&d, learning).convert(kana);
+        segments.iter().map(|s| s.surface.as_str()).collect()
+    }
+
+    fn learned(reading: &str, surface: &str) -> MemoryLearning {
+        let learning = MemoryLearning::default();
+        learning.record(reading, surface);
+        learning
+    }
+
+    #[test]
+    fn a_reading_that_straddles_the_words_of_a_sentence_is_left_alone() {
+        let learning = learned("かい", "会");
+        assert_eq!(convert_with(&learning, "かい"), "会");
+        assert_eq!(convert_with(&learning, "あかい"), "赤い");
+    }
+
+    #[test]
+    fn the_longest_learned_run_wins() {
+        let learning = learned("きしゃ", "貴社");
+        learning.record("きしゃの", "汽車の");
+        assert_eq!(convert_with(&learning, "きしゃのは"), "汽車のは");
+        assert_eq!(convert_with(&learning, "きしゃは"), "貴社は");
+    }
+
+    #[test]
+    fn a_name_is_applied_where_the_dictionary_reads_it_the_same_way_alone() {
+        let learning = learned("てらじ", "寺地");
+        assert_eq!(convert_with(&learning, "てらじ"), "寺地");
+        assert_eq!(convert_with(&learning, "てらじの"), "寺地の");
+    }
+
+    #[test]
+    fn a_name_costs_what_the_words_it_replaces_cost() {
+        let learning = learned("てらじ", "寺地");
+        assert_eq!(convert_with(&learning, "てらじは"), "寺慈波");
+    }
+
+    #[test]
+    fn a_learned_run_starts_a_bunsetsu_and_joins_its_neighbours_as_the_run_did() {
+        let d = dict(&WORDS, 2, &[], NOUN);
+        let learning = learned("きしゃ", "貴社");
+        let segments = Converter::with_learning(&d, &learning).convert("きしゃ");
+        let word = &segments[0].words[0];
+        assert_eq!((word.left_id, word.right_id), (NOUN, NOUN));
+        assert_eq!(word.reading, "きしゃ");
     }
 }
 

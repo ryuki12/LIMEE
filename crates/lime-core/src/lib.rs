@@ -2,7 +2,6 @@
 
 pub mod converter;
 pub mod dict;
-mod learned;
 pub mod learning;
 pub mod romaji;
 mod romaji_table;
