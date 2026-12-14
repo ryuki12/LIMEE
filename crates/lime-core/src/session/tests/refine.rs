@@ -158,11 +158,38 @@ fn a_reading_decided_by_what_the_user_chose_is_not_asked_for() {
 #[test]
 fn an_answer_for_other_text_is_dropped() {
     let mut s = typed(ROMAJI);
-    assert!(!s.refine("きょうはあめ", "今日は雨"));
+    assert!(!s.refine("あめが", "雨が"));
+    assert!(
+        !s.refine("きょうはあめがふ", "今日は雨がふ"),
+        "longer than the reading"
+    );
+    assert!(!s.refine("きょうはあめふ", "今日は雨ふ"));
+    assert_eq!(preedit_text(&s), "京は飴が");
+}
+
+#[test]
+fn an_answer_for_a_text_deleted_since_is_dropped() {
+    let mut s = typed("kyouhaamegafu");
+    s.handle(Key::Backspace);
     assert!(!s.refine("きょうはあめがふ", "今日は雨がふ"));
-    type_str(&mut s, "fu");
-    assert!(!s.refine(KANA, ANSWER), "typing went on");
-    assert_eq!(preedit_text(&s), "京は飴がふ");
+    assert_eq!(preedit_text(&s), "京は飴が");
+}
+
+#[test]
+fn a_late_answer_for_the_start_of_the_reading_is_used() {
+    let mut s = typed("kyouhaamegafu");
+    assert!(s.refine(KANA, ANSWER));
+    assert_eq!(bunsetsu(&s), ["今日は", "雨が", "ふ"]);
+    assert_eq!(s.refine_request().as_deref(), Some("きょうはあめがふ"));
+}
+
+#[test]
+fn an_older_answer_does_not_replace_what_a_longer_one_settled() {
+    let mut s = typed("kyouhaamegafu");
+    assert!(s.refine(KANA, ANSWER));
+    assert!(!s.refine("きょうは", "京は"));
+    assert!(!s.refine(KANA, "京は飴が"));
+    assert_eq!(bunsetsu(&s), ["今日は", "雨が", "ふ"]);
 }
 
 #[test]
@@ -341,7 +368,7 @@ mod carried_over {
         type_str(&mut s, "fu");
         assert_eq!(bunsetsu(&s), ["京は", "飴が", "ふ"]);
         let mut s = typed("kyouhaamega");
-        s.refine("きょうは", "今日は");
+        s.refine("あめが", "雨が");
         assert_eq!(bunsetsu(&s), ["京は", "飴が"]);
     }
 }

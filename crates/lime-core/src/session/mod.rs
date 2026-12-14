@@ -280,9 +280,11 @@ impl Session {
     /// Shows the neural engine's `surface` for `kana`, which `refine_request` returned.
     /// Returns whether what is shown changed.
     ///
-    /// The answer is used only while the session is still in the live text of exactly this
-    /// kana: after another key, in the candidate list, with nothing typed, or in an F6 to
-    /// F10 form it changes nothing. It is read back as dictionary words
+    /// `kana` is the reading now or the start of it, as an answer can come after more was
+    /// typed. For the start, `surface` is read back for it and continued to the reading by
+    /// the rule of `Shown::continued`; it never replaces what an answer as long or longer
+    /// settled. Otherwise, after Backspace, in the candidate list, with nothing typed, or
+    /// in an F6 to F10 form, it changes nothing. It is read back as dictionary words
     /// (`Converter::convert_to`), so a `surface` that does not spell `kana` changes nothing
     /// either. What the user chose before still wins over it. Space then opens the
     /// candidates of its bunsetsu with the shown text first, and Enter commits it.

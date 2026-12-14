@@ -28,12 +28,6 @@ pub(super) struct Live {
     rendering: Rendering,
 }
 
-/// How many of the bunsetsu an answer settled are converted again with the text typed after
-/// it. None: that rule leaves the fewest words flipping from the answer to the dictionary and
-/// back, and the dictionary still converts all the text after the answer (docs/TECH.md
-/// "ちらつき").
-const RECONVERT_LAST_BUNSETSU: usize = 0;
-
 /// A capital starts an alphabet run, as Shift+letter does in other IMEs.
 fn starts_composition(c: char) -> bool {
     c.is_ascii_alphabetic() || matches!(c, '-' | ',' | '.') || symbols::full_width(c).is_some()
@@ -152,11 +146,7 @@ impl Live {
                 ctx.dict.unknown_pos(),
             )]),
             None if self.typed.has_alphabet() => Shown::plain(self.convert_runs(ctx)),
-            None => self.shown.continued(
-                &ctx.converter(),
-                self.romaji.kana(),
-                RECONVERT_LAST_BUNSETSU,
-            ),
+            None => self.shown.continued(&ctx.converter(), self.romaji.kana()),
         };
         self
     }
@@ -236,13 +226,15 @@ impl Live {
             || ctx.learning.lookup(&bunsetsu_key(kana)).is_some()
     }
 
-    /// Shows `surface` as the conversion of `kana`, if the live text is exactly that
-    /// reading and the dictionary can spell `surface` from it. Whether the view changed.
+    /// Shows `surface` as the conversion of `kana`, which is the live text's reading or
+    /// the start of it, if the dictionary can spell `surface` from `kana`. An answer for
+    /// the start is continued to the reading (`Shown::refined`). Whether the view changed.
     pub(super) fn refine(&mut self, kana: &str, surface: &str, ctx: &Ctx) -> bool {
-        if self.refine_request(ctx).as_deref() != Some(kana) {
+        if self.refine_request(ctx).is_none() {
             return false;
         }
-        let Some(shown) = self.shown.answered(&ctx.converter(), kana, surface) else {
+        let reading = self.romaji.kana();
+        let Some(shown) = self.shown.refined(&ctx.converter(), reading, kana, surface) else {
             return false;
         };
         let changed = shown.text() != self.shown.text();

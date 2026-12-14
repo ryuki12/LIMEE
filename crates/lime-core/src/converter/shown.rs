@@ -64,33 +64,51 @@ impl Shown {
     }
 
     /// The conversion of `kana`, which is this one's reading with text added or removed at
-    /// the end. The bunsetsu an answer settled are kept, and the rest is converted again by
-    /// the dictionary, joined to them. When text was added, the last `reconvert_last` of
-    /// them are converted again too, since they can still change as the word completes.
-    /// When text was removed, every one that still fits is kept: the end now is where a
-    /// bunsetsu ended before. Without an answer in it, the dictionary converts everything,
-    /// as it always has.
-    pub fn continued(&self, converter: &Converter, kana: &str, reconvert_last: usize) -> Shown {
+    /// the end. Of the bunsetsu an answer settled, those up to the last one whose end is
+    /// also the end of a word in the dictionary's own conversion of `kana` are kept, and
+    /// the rest is converted by the dictionary, joined to them. A bunsetsu that ends inside
+    /// a word the dictionary reads across (わ answered 輪, then たし typed: わたし) is not
+    /// kept, or the answer would leave 輪たし on screen. Without an answer in it, or with
+    /// none that fits, the dictionary converts everything, as it always has.
+    pub fn continued(&self, converter: &Converter, kana: &str) -> Shown {
         if self.basis == Basis::Dictionary {
             return Shown::dictionary(converter, kana);
         }
         if self.reading() == kana {
             return self.clone();
         }
-        let fitting = Converter::fitting(&self.segments, kana);
-        let kept = if fitting == self.segments.len() {
-            self.answered.saturating_sub(reconvert_last)
-        } else {
-            fitting.min(self.answered)
-        };
+        let dictionary = converter.convert(kana);
+        let kept = self.kept_at_word_boundary(&dictionary, kana);
         if kept == 0 {
-            return Shown::dictionary(converter, kana);
+            return Shown::plain(dictionary);
         }
         Shown {
             segments: converter.convert_after(&self.segments[..kept], kana),
             basis: Basis::Carried,
             answered: kept,
         }
+    }
+
+    fn kept_at_word_boundary(&self, dictionary: &[Segment], kana: &str) -> usize {
+        let boundaries = word_ends(dictionary);
+        let candidates = Converter::fitting(&self.segments, kana).min(self.answered);
+        let mut end = 0;
+        let mut kept = 0;
+        for (count, segment) in self.segments[..candidates].iter().enumerate() {
+            end += segment.reading.len();
+            if boundaries.binary_search(&end).is_ok() {
+                kept = count + 1;
+            }
+        }
+        kept
+    }
+
+    /// How many bytes of the reading an answer settled.
+    fn settled_len(&self) -> usize {
+        self.segments[..self.answered]
+            .iter()
+            .map(|s| s.reading.len())
+            .sum()
     }
 
     /// The answer `surface` for `kana` in place of whatever is shown, if the dictionary can
@@ -102,6 +120,47 @@ impl Shown {
             basis: Basis::Answer,
         })
     }
+
+    /// The answer `surface` for `asked`, which is `kana` or the start of it, as the
+    /// conversion of `kana`. An answer for the start is read back for that text and
+    /// continued to `kana` as `continued` does. Nothing when `asked` is not the start
+    /// of `kana`, when it is not longer than what an answer already settled (it is
+    /// older), when the dictionary cannot spell `surface` from it, or when nothing of it
+    /// is kept for `kana`.
+    pub fn refined(
+        &self,
+        converter: &Converter,
+        kana: &str,
+        asked: &str,
+        surface: &str,
+    ) -> Option<Shown> {
+        if !kana.starts_with(asked) {
+            return None;
+        }
+        if asked.len() == kana.len() {
+            return self.answered(converter, kana, surface);
+        }
+        if asked.len() <= self.settled_len() {
+            return None;
+        }
+        let next = self
+            .answered(converter, asked, surface)?
+            .continued(converter, kana);
+        (next.basis == Basis::Carried).then_some(next)
+    }
+}
+
+/// Where each word of `segments` ends, in bytes of the reading, in increasing order.
+fn word_ends(segments: &[Segment]) -> Vec<usize> {
+    let mut end = 0;
+    segments
+        .iter()
+        .flat_map(|s| &s.words)
+        .map(|word| {
+            end += word.reading.len();
+            end
+        })
+        .collect()
 }
 
 #[cfg(test)]
