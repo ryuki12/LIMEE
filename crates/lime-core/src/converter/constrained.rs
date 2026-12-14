@@ -45,7 +45,7 @@ impl Converter<'_> {
         let furthest = lattice
             .nodes
             .iter()
-            .map(|n| n.target_end)
+            .map(|n| n.target_end as usize)
             .max()
             .unwrap_or(0);
         target.original_len(furthest)
@@ -54,7 +54,7 @@ impl Converter<'_> {
     fn words_to(&self, kana: &str, surface: &str) -> Option<Vec<Word>> {
         let target = Target::new(surface);
         let lattice = self.lattice_to(kana, &target);
-        let last = self.best_final_node(&lattice, kana.len(), target.len());
+        let last = self.best_final_node::<true>(&lattice, kana.len(), target.len());
         (last != NO_NODE).then(|| self.apply_learning(kana, self.path_words(&lattice, kana, last)))
     }
 
@@ -94,17 +94,17 @@ impl Converter<'_> {
             if !kana.is_char_boundary(end) {
                 continue;
             }
-            let reach = self.reach_cached(lattice, memo, (start, at), entry.left_id);
+            let reach = self.reach_cached::<true>(lattice, memo, (start, at), entry.left_id);
             let node = Node {
                 start,
-                source: Source::Entry(entry.index()),
+                source: Source::Entry(entry.index() as u32),
                 left_id: entry.left_id,
                 right_id: entry.right_id,
                 cost: i32::from(entry.cost),
                 total: reach.cost + i32::from(entry.cost),
                 prev: reach.prev,
                 next_ending_here: NO_NODE,
-                target_end,
+                target_end: target_end as u32,
                 shown: None,
             };
             lattice.push(end, node);
@@ -115,7 +115,7 @@ impl Converter<'_> {
         };
         if let Some((target_end, shown)) = target.stood_for_by(at, c) {
             let unknown = self.dict.unknown_pos();
-            let reach = self.reach_cached(lattice, memo, (start, at), unknown);
+            let reach = self.reach_cached::<true>(lattice, memo, (start, at), unknown);
             let node = Node {
                 start,
                 source: Source::Unknown,
@@ -125,7 +125,7 @@ impl Converter<'_> {
                 total: reach.cost + UNKNOWN_CHAR_COST,
                 prev: reach.prev,
                 next_ending_here: NO_NODE,
-                target_end,
+                target_end: target_end as u32,
                 shown,
             };
             lattice.push(start + c.len_utf8(), node);
@@ -152,18 +152,18 @@ impl Converter<'_> {
             let Some(digit) = self.digit_word() else {
                 return;
             };
-            let reach = self.reach_cached(lattice, memo, (start, at), digit.left_id);
+            let reach = self.reach_cached::<true>(lattice, memo, (start, at), digit.left_id);
             lattice.texts.push(digits);
             let node = Node {
                 start,
-                source: Source::Digits(lattice.texts.len() - 1),
+                source: Source::Digits((lattice.texts.len() - 1) as u32),
                 left_id: digit.left_id,
                 right_id: digit.right_id,
                 cost: i32::from(digit.cost),
                 total: reach.cost + i32::from(digit.cost),
                 prev: reach.prev,
                 next_ending_here: NO_NODE,
-                target_end,
+                target_end: target_end as u32,
                 shown: None,
             };
             lattice.push(start + len, node);

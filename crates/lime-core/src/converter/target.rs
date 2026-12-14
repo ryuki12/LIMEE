@@ -77,17 +77,14 @@ pub(super) struct Target {
 
 impl Target {
     pub fn new(text: &str) -> Target {
-        let (chars, origin) = text
-            .chars()
-            .enumerate()
-            .flat_map(|(at, c)| {
-                fold(c)
-                    .as_slice()
-                    .iter()
-                    .map(move |&f| (f, at))
-                    .collect::<Vec<_>>()
-            })
-            .unzip();
+        let mut chars = Vec::with_capacity(text.len());
+        let mut origin = Vec::with_capacity(text.len());
+        for (at, c) in text.chars().enumerate() {
+            for &folded in fold(c).as_slice() {
+                chars.push(folded);
+                origin.push(at);
+            }
+        }
         Target { chars, origin }
     }
 
