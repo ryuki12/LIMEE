@@ -44,6 +44,7 @@ struct State {
     stopping: AtomicBool,
     requests: Mutex<Vec<String>>,
     connections: AtomicUsize,
+    replies: AtomicUsize,
     /// つながっている接続の生のハンドル。止めるとき、読み待ちを取り消すのに使う。
     live: Mutex<Vec<isize>>,
     handlers: Mutex<Vec<JoinHandle<()>>>,
@@ -72,6 +73,7 @@ impl FakeServer {
             stopping: AtomicBool::new(false),
             requests: Mutex::new(Vec::new()),
             connections: AtomicUsize::new(0),
+            replies: AtomicUsize::new(0),
             live: Mutex::new(Vec::new()),
             handlers: Mutex::new(Vec::new()),
         });
@@ -91,6 +93,11 @@ impl FakeServer {
     /// これまでに受けた読み。届いた順。
     pub fn requests(&self) -> Vec<String> {
         lock(&self.state.requests).clone()
+    }
+
+    /// 返事を書き終えた数（`Answer` / `Segments` / `NoAnswer`）。
+    pub fn replies(&self) -> usize {
+        self.state.replies.load(Ordering::Acquire)
     }
 
     /// 受け付けた接続の数。
@@ -240,12 +247,10 @@ fn play(pipe: &mut File, state: &State, seq: u64, kana: &str, script: Script) ->
                 reading: kana.to_owned(),
                 surface,
             }];
-            write_frame(pipe, &Response::Converted { seq, segments }).is_ok()
+            reply(pipe, state, &Response::Converted { seq, segments })
         }
-        Script::Segments(segments) => {
-            write_frame(pipe, &Response::Converted { seq, segments }).is_ok()
-        }
-        Script::NoAnswer => write_frame(pipe, &Response::NoAnswer { seq }).is_ok(),
+        Script::Segments(segments) => reply(pipe, state, &Response::Converted { seq, segments }),
+        Script::NoAnswer => reply(pipe, state, &Response::NoAnswer { seq }),
         Script::Silent => {
             while !state.stopping.load(Ordering::Acquire) {
                 thread::sleep(POLL);
@@ -258,4 +263,12 @@ fn play(pipe: &mut File, state: &State, seq: u64, kana: &str, script: Script) ->
             play(pipe, state, seq, kana, *next)
         }
     }
+}
+
+fn reply(pipe: &mut File, state: &State, response: &Response) -> bool {
+    let written = write_frame(pipe, response).is_ok();
+    if written {
+        state.replies.fetch_add(1, Ordering::AcqRel);
+    }
+    written
 }
