@@ -5,6 +5,9 @@ $ServerExeName = 'lime-server.exe'
 $ServerProcessName = 'lime-server'
 # lime-server finds its model by looking for this path under its own folder and the folders above it.
 $ModelSubdir = 'data\models\jinen-v2-xsmall'
+# Shipped in the zip next to the exe so a PC without the Visual C++ Redistributable can run it.
+# A checkout build has none beside the exe; a developer's machine already has them system-wide.
+$ServerRuntimeDlls = @('vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'vcomp140.dll')
 $ModelFileNames = @('jinen-v2-xsmall-Q8_0.gguf', 'tokenizer.json')
 # HKLM, not HKCU: the installer may run as a different account than the person signing in.
 # Each user still gets their own server, because the pipe name contains the user's SID.
@@ -51,6 +54,10 @@ function Test-ServerPayload([string] $ServerExe, [string] $ModelDir) {
 
 function Copy-ServerPayload([string] $ServerExe, [string] $ModelDir, [string] $InstallDir, [string] $Stamp) {
     $pairs = @(, @($ServerExe, (Join-Path $InstallDir $ServerExeName)))
+    foreach ($dll in $ServerRuntimeDlls) {
+        $beside = Join-Path (Split-Path -Parent $ServerExe) $dll
+        if (Test-Path -LiteralPath $beside) { $pairs += , @($beside, (Join-Path $InstallDir $dll)) }
+    }
     foreach ($file in Get-ModelSourceFiles $ModelDir) {
         $pairs += , @($file, (Join-Path (Join-Path $InstallDir $ModelSubdir) (Split-Path -Leaf $file)))
     }
