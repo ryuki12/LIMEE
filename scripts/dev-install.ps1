@@ -1,19 +1,30 @@
-# Installs the locally built LIMEE into C:\Program Files\LIMEE and registers it.
-# Run from the repository root after `cargo build -p lime-tsf --release` and
-# `cargo xtask dict`. Asks for administrator rights through UAC.
+# Installs the locally built LIMEE into C:\Program Files\LIMEE, registers it, and starts the
+# neural conversion server (lime-server.exe) at every sign-in.
+# Run from the repository root after `cargo build --release -p lime-tsf -p lime-server`,
+# `cargo xtask dict` and `cargo xtask model`. Asks for administrator rights through UAC.
+# Without lime-server.exe or the model it still installs, with dictionary conversion only.
+
+# Set by the elevated copy of this script, so it knows a non-elevated parent will start the server.
+param([switch]$Relaunched)
 
 $ErrorActionPreference = 'Stop'
 
+. (Join-Path $PSScriptRoot 'limee-install-lib.ps1')
+
 $InstallDir = Join-Path $env:ProgramFiles 'LIMEE'
 $RepoRoot = Split-Path -Parent $PSScriptRoot
-# A release zip has the DLL and dict next to scripts\; a checkout has them in the build output.
+# A release zip has the files next to scripts\; a checkout has them in the build output.
 if (Test-Path (Join-Path $RepoRoot 'lime_tsf.dll')) {
     $Dll = Join-Path $RepoRoot 'lime_tsf.dll'
     $Dict = Join-Path $RepoRoot 'lime.dict'
+    $ServerExe = Join-Path $RepoRoot $ServerExeName
 } else {
     $Dll = Join-Path $RepoRoot 'target\release\lime_tsf.dll'
     $Dict = Join-Path $RepoRoot 'data\build\lime.dict'
+    $ServerExe = Join-Path $RepoRoot "target\release\$ServerExeName"
 }
+# The model sits at the same relative path in a zip and in a checkout.
+$ModelDir = Join-Path $RepoRoot $ModelSubdir
 
 $DllName = 'lime_tsf.dll'
 
@@ -48,19 +59,20 @@ function Write-StaleDllHolders($Processes) {
     Write-Host 'explorer, SearchHost and other shell processes need a sign-out or a reboot instead.'
 }
 
-$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
-    [Security.Principal.WindowsBuiltInRole]::Administrator)
-if (-not $isAdmin) {
+if (-not (Test-IsAdministrator)) {
     $proc = Start-Process (Get-Process -Id $PID).Path -Verb RunAs -Wait -PassThru -ArgumentList @(
-        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath)
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '-Relaunched')
+    if ($proc.ExitCode -eq 0 -and (Test-Path (Join-Path $InstallDir $ServerExeName))) {
+        # This process is not elevated; the one that did the install was.
+        Start-InstalledServer $InstallDir
+        Write-Host 'lime-server started. It starts by itself at every sign-in.'
+        Read-Host 'Press Enter to close'
+    }
     exit $proc.ExitCode
 }
 
-# Old copies are renamed aside instead of overwritten because running apps keep
-# the DLL and dict loaded; Windows allows renaming them but not overwriting.
 # Leftovers still in use fail to delete here and are removed on a later run.
-Get-ChildItem -Path (Join-Path $InstallDir '*') -Include '*.old-*' -File -ErrorAction SilentlyContinue |
-    Remove-Item -Force -ErrorAction SilentlyContinue
+Remove-AsideLeftovers $InstallDir
 
 foreach ($file in @($Dll, $Dict)) {
     if (-not (Test-Path $file)) {
@@ -68,25 +80,27 @@ foreach ($file in @($Dll, $Dict)) {
     }
 }
 
+$withServer = Test-ServerPayload $ServerExe $ModelDir
+if (-not $withServer) {
+    Write-Warning "lime-server.exe or the model was not found ($ServerExe, $ModelDir)."
+    Write-Warning 'Installing with dictionary conversion only. Build the server (cargo build --release -p lime-server) and fetch the model (cargo xtask model), then run this again.'
+}
+
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 $stamp = Get-Date -Format 'yyyyMMddHHmmss'
 $dllSwappedAt = $null
 try {
+    # The server's exe and model are replaced while it is stopped, so nothing is left running old files.
+    Stop-InstalledServer $InstallDir
     foreach ($source in @($Dll, $Dict)) {
-        $name = Split-Path -Leaf $source
-        $installed = Join-Path $InstallDir $name
-        if (Test-Path $installed) {
-            $sourceHash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
-            $installedHash = (Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash
-            if ($sourceHash -eq $installedHash) {
-                Write-Host "$name is unchanged; skipping copy."
-                continue
-            }
-            Rename-Item -LiteralPath $installed -NewName "$name.old-$stamp"
+        $installed = Join-Path $InstallDir (Split-Path -Leaf $source)
+        if (Copy-WithAside $source $installed $stamp) {
+            if ($source -eq $Dll) { $dllSwappedAt = Get-Date }
+        } else {
+            Write-Host "$(Split-Path -Leaf $source) is unchanged; skipping copy."
         }
-        if ($source -eq $Dll) { $dllSwappedAt = Get-Date }
-        Copy-Item -LiteralPath $source -Destination $installed -Force
     }
+    if ($withServer) { Copy-ServerPayload $ServerExe $ModelDir $InstallDir $stamp }
 } catch {
     Write-Error "Copy failed. If LIMEE is already installed, run scripts\dev-uninstall.ps1, sign out, then retry. $_"
 }
@@ -96,8 +110,17 @@ $reg = Start-Process regsvr32.exe -ArgumentList @('/s', "`"$target`"") -Wait -Pa
 if ($reg.ExitCode -ne 0) {
     Write-Error "regsvr32 failed with exit code $($reg.ExitCode)."
 }
+if ($withServer) { Set-ServerAutostart $InstallDir }
 
 Write-Host "LIMEE installed to $InstallDir and registered."
+if ($withServer) {
+    # A server started from this elevated process would create a pipe ordinary apps cannot open.
+    if ($Relaunched) {
+        Write-Host 'lime-server will start, without administrator rights, when you close this window.'
+    } else {
+        Write-Host 'lime-server will start at the next sign-in. Sign out and in once to start it now.'
+    }
+}
 # Unchanged DLL: it was put in place by an earlier run, which is what processes are compared against.
 if ($null -eq $dllSwappedAt) { $dllSwappedAt = (Get-Item -LiteralPath $target).CreationTime }
 Write-StaleDllHolders (Get-StaleDllHolders $dllSwappedAt)
