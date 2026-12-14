@@ -3,7 +3,7 @@ use std::sync::{Mutex, OnceLock};
 
 use lime_protocol::Segment;
 
-use crate::converter::Converter;
+use crate::converter::{Converter, Outcome};
 
 /// 1 つの読みを 1 つの表記に直す、状態を持つエンジン。同時には 1 つの呼び出ししか受けられない。
 pub trait Refiner: Send + 'static {
@@ -13,8 +13,8 @@ pub trait Refiner: Send + 'static {
 
 /// `Refiner` を 1 つだけ持ち、変換を直列に流す。
 ///
-/// 読み込みが終わる前と、変換できなかった打鍵では、かなをそのまま 1 文節で返す。
-/// 入力を止めないことを、変換の質より優先するため。
+/// 読み込みが終わる前と、変換できなかった打鍵では、答えがないことを返す。
+/// 読みをそのまま返すと、DLL が辞書の良い変換をかなで上書きしてしまう。
 pub struct RefinerConverter<R> {
     refiner: OnceLock<Mutex<R>>,
 }
@@ -39,27 +39,29 @@ impl<R: Refiner> RefinerConverter<R> {
 }
 
 impl<R: Refiner> Converter for RefinerConverter<R> {
+    /// 答えが出せないときは、読みをそのまま 1 文節で返す。直接呼ぶ側が何かしら表示できるように。
     fn convert(&self, kana: &str) -> Vec<Segment> {
-        self.convert_unless_stale(kana, &AtomicBool::new(false))
-            .unwrap_or_else(|| vec![segment(kana, kana)])
+        match self.answer(kana, &AtomicBool::new(false)) {
+            Outcome::Answer(segments) => segments,
+            Outcome::NoAnswer | Outcome::Stale => vec![segment(kana, kana)],
+        }
     }
 
-    fn convert_unless_stale(&self, kana: &str, stale: &AtomicBool) -> Option<Vec<Segment>> {
-        let unchanged = || Some(vec![segment(kana, kana)]);
+    fn answer(&self, kana: &str, stale: &AtomicBool) -> Outcome {
         let Some(refiner) = self.refiner.get().filter(|_| !kana.is_empty()) else {
-            return unchanged();
+            return Outcome::NoAnswer;
         };
         // 他の変換を待っている間に古くなった要求は、ここで捨てる。
         let Ok(mut refiner) = refiner.lock() else {
             // 変換中に panic したエンジンは状態が壊れているかもしれないので、二度と使わない。
-            return unchanged();
+            return Outcome::NoAnswer;
         };
         if stale.load(Ordering::Acquire) {
-            return None;
+            return Outcome::Stale;
         }
         match refiner.refine(kana).filter(|surface| !surface.is_empty()) {
-            Some(surface) => Some(vec![segment(kana, &surface)]),
-            None => unchanged(),
+            Some(surface) => Outcome::Answer(vec![segment(kana, &surface)]),
+            None => Outcome::NoAnswer,
         }
     }
 }
@@ -104,10 +106,15 @@ mod tests {
         (refiner, calls)
     }
 
+    fn answered(converter: &RefinerConverter<Marking>, kana: &str) -> Outcome {
+        converter.answer(kana, &AtomicBool::new(false))
+    }
+
     #[test]
-    fn before_a_refiner_is_installed_the_kana_comes_back_unchanged() {
+    fn before_a_refiner_is_installed_there_is_no_answer() {
         let converter = RefinerConverter::<Marking>::default();
 
+        assert_eq!(answered(&converter, "かな"), Outcome::NoAnswer);
         assert_eq!(converter.convert("かな"), vec![segment("かな", "かな")]);
         assert!(!converter.is_ready());
     }
@@ -117,16 +124,37 @@ mod tests {
         let converter = RefinerConverter::default();
         converter.install(marking(Duration::ZERO, false).0);
 
-        assert_eq!(converter.convert("かな"), vec![segment("かな", "かな!")]);
+        assert_eq!(
+            answered(&converter, "かな"),
+            Outcome::Answer(vec![segment("かな", "かな!")])
+        );
         assert!(converter.is_ready());
     }
 
     #[test]
-    fn a_failed_conversion_falls_back_to_the_kana() {
+    fn a_failed_conversion_is_no_answer_not_the_kana() {
         let converter = RefinerConverter::default();
         converter.install(marking(Duration::ZERO, true).0);
 
+        assert_eq!(answered(&converter, "かな"), Outcome::NoAnswer);
         assert_eq!(converter.convert("かな"), vec![segment("かな", "かな")]);
+    }
+
+    #[test]
+    fn an_answer_that_equals_the_kana_is_still_an_answer() {
+        struct Echo;
+        impl Refiner for Echo {
+            fn refine(&mut self, kana: &str) -> Option<String> {
+                Some(kana.to_owned())
+            }
+        }
+        let converter = RefinerConverter::default();
+        converter.install(Echo);
+
+        assert_eq!(
+            converter.answer("かな", &AtomicBool::new(false)),
+            Outcome::Answer(vec![segment("かな", "かな")])
+        );
     }
 
     #[test]
@@ -135,7 +163,7 @@ mod tests {
         let (refiner, calls) = marking(Duration::ZERO, false);
         converter.install(refiner);
 
-        assert_eq!(converter.convert(""), vec![segment("", "")]);
+        assert_eq!(answered(&converter, ""), Outcome::NoAnswer);
         assert!(calls.lock().unwrap().is_empty());
     }
 
@@ -145,9 +173,9 @@ mod tests {
         let (refiner, calls) = marking(Duration::ZERO, false);
         converter.install(refiner);
 
-        let answer = converter.convert_unless_stale("かな", &AtomicBool::new(true));
+        let outcome = converter.answer("かな", &AtomicBool::new(true));
 
-        assert_eq!(answer, None);
+        assert_eq!(outcome, Outcome::Stale);
         assert!(calls.lock().unwrap().is_empty());
     }
 
@@ -160,7 +188,7 @@ mod tests {
 
         let spawn = |kana: &'static str, stale: Arc<AtomicBool>| {
             let converter = Arc::clone(&converter);
-            thread::spawn(move || converter.convert_unless_stale(kana, &stale))
+            thread::spawn(move || converter.answer(kana, &stale))
         };
         let first = spawn("いち", Arc::new(AtomicBool::new(false)));
         thread::sleep(Duration::from_millis(50));
@@ -169,9 +197,9 @@ mod tests {
         stale_second.store(true, Ordering::Release);
         let third = spawn("さん", Arc::new(AtomicBool::new(false)));
 
-        assert!(first.join().unwrap().is_some());
-        assert_eq!(second.join().unwrap(), None);
-        assert!(third.join().unwrap().is_some());
+        assert!(matches!(first.join().unwrap(), Outcome::Answer(_)));
+        assert_eq!(second.join().unwrap(), Outcome::Stale);
+        assert!(matches!(third.join().unwrap(), Outcome::Answer(_)));
         assert_eq!(*calls.lock().unwrap(), vec!["いち", "さん"]);
     }
 }

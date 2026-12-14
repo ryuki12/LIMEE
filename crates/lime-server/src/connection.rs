@@ -6,7 +6,7 @@ use lime_protocol::{
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-use crate::converter::Converter;
+use crate::converter::{Converter, Outcome};
 use crate::inbox::{Inbox, Pending};
 
 /// 1 つの接続の要求を読み続け、最新の要求にだけ答える。不正なフレームを受けたらその接続だけ閉じる。
@@ -51,15 +51,19 @@ async fn answer_requests<W: AsyncWrite + Unpin>(
     while let Some(Pending { seq, kana, stale }) = inbox.next().await {
         let converter = Arc::clone(converter);
         let flag = Arc::clone(&stale);
-        let converted =
-            tokio::task::spawn_blocking(move || converter.convert_unless_stale(&kana, &flag))
-                .await
-                .map_err(std::io::Error::other)?;
+        let outcome = tokio::task::spawn_blocking(move || converter.answer(&kana, &flag))
+            .await
+            .map_err(std::io::Error::other)?;
         // 変換している間に古くなった答えは、新しい要求の答えに先を越されるので出さない。
-        let Some(segments) = converted.filter(|_| !stale.load(Ordering::Acquire)) else {
+        if stale.load(Ordering::Acquire) {
             continue;
+        }
+        let response = match outcome {
+            Outcome::Stale => continue,
+            Outcome::NoAnswer => Response::NoAnswer { seq },
+            Outcome::Answer(segments) => Response::Converted { seq, segments },
         };
-        let frame = encode(&Response::Converted { seq, segments })?;
+        let frame = encode(&response)?;
         writer.write_all(&frame).await?;
     }
     Ok(())

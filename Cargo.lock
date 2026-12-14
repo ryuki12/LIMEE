@@ -1743,6 +1743,7 @@ dependencies = [
 name = "lime-client"
 version = "0.1.0"
 dependencies = [
+ "lime-fake-server",
  "lime-protocol",
  "thiserror",
  "windows 0.101.0",
@@ -1763,6 +1764,14 @@ dependencies = [
  "crossterm",
  "lime-core",
  "lime-learning",
+]
+
+[[package]]
+name = "lime-fake-server"
+version = "0.1.0"
+dependencies = [
+ "lime-protocol",
+ "windows 0.101.0",
 ]
 
 [[package]]
@@ -1804,8 +1813,11 @@ name = "lime-tsf"
 version = "0.1.0"
 dependencies = [
  "embed-resource",
+ "lime-client",
  "lime-core",
+ "lime-fake-server",
  "lime-learning",
+ "lime-protocol",
  "windows 0.101.0",
  "windows-core 0.101.0",
 ]

@@ -10,7 +10,7 @@ mod refiner;
 #[cfg(windows)]
 mod server;
 
-pub use converter::Converter;
+pub use converter::{Converter, Outcome};
 pub use neural::{
     GGUF_NAME, KarukanRefiner, LoadTimings, MAX_THREADS, MODEL_SUBDIR, NeuralConverter,
     NeuralError, find_model_dir, inference_threads,

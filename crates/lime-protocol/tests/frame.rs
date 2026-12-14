@@ -55,6 +55,22 @@ fn empty_segments_and_empty_kana_roundtrip() {
 }
 
 #[test]
+fn no_answer_roundtrips_and_differs_from_an_answer_that_equals_the_kana() {
+    let none = Response::NoAnswer { seq: 7 };
+    let same = Response::Converted {
+        seq: 7,
+        segments: vec![Segment {
+            reading: "かな".into(),
+            surface: "かな".into(),
+        }],
+    };
+
+    assert_eq!(decode::<Response>(&encode(&none).unwrap()).unwrap(), none);
+    assert_ne!(none, same);
+    assert_ne!(encode(&none).unwrap(), encode(&same).unwrap());
+}
+
+#[test]
 fn frames_roundtrip_over_a_stream_in_order() {
     let mut wire = Vec::new();
     write_frame(&mut wire, &sample_request()).unwrap();

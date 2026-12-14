@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use common::*;
 use lime_client::{Client, ClientError};
-use lime_server::ServeError;
+use lime_server::{Refiner, RefinerConverter, ServeError};
 
 #[test]
 fn convert_returns_the_converters_output() {
@@ -19,6 +19,68 @@ fn convert_returns_the_converters_output() {
     let segments = client.convert("きょう", TIMEOUT).unwrap();
 
     assert_eq!(segments, vec![segment("きょう")]);
+}
+
+/// 決めた読みだけ答えて、あとは失敗する。
+struct Picky;
+
+impl Refiner for Picky {
+    fn refine(&mut self, kana: &str) -> Option<String> {
+        match kana {
+            "おなじ" => Some(kana.to_owned()),
+            "かんじ" => Some("漢字".to_owned()),
+            _ => None,
+        }
+    }
+}
+
+fn picky_server(name: &str) -> TestServer {
+    let converter = RefinerConverter::default();
+    converter.install(Picky);
+    TestServer::start(name, Arc::new(converter))
+}
+
+#[test]
+fn a_failed_conversion_is_no_answer_so_the_dll_keeps_its_own() {
+    let name = unique_pipe_name();
+    let _server = picky_server(&name);
+    let client = Client::new(&name);
+
+    let result = client.convert("だめ", TIMEOUT);
+
+    assert!(matches!(result, Err(ClientError::NoAnswer)), "{result:?}");
+    // 同じ接続で、次の読みはふつうに答えが返る。
+    assert_eq!(
+        client.convert("かんじ", TIMEOUT).unwrap(),
+        vec![lime_protocol::Segment {
+            reading: "かんじ".into(),
+            surface: "漢字".into()
+        }]
+    );
+}
+
+#[test]
+fn an_answer_that_equals_the_kana_is_an_answer() {
+    let name = unique_pipe_name();
+    let _server = picky_server(&name);
+    let client = Client::new(&name);
+
+    assert_eq!(
+        client.convert("おなじ", TIMEOUT).unwrap(),
+        vec![segment("おなじ")]
+    );
+}
+
+#[test]
+fn while_the_model_is_still_loading_every_request_is_no_answer() {
+    let name = unique_pipe_name();
+    let converter = RefinerConverter::<Picky>::default();
+    let _server = TestServer::start(&name, Arc::new(converter));
+    let client = Client::new(&name);
+
+    let result = client.convert("かんじ", TIMEOUT);
+
+    assert!(matches!(result, Err(ClientError::NoAnswer)), "{result:?}");
 }
 
 #[test]

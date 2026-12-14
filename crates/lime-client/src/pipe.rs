@@ -1,7 +1,8 @@
 //! オーバーラップ I/O で開いた名前付きパイプ。待ち時間に期限を付けるための薄い包み。
 //!
 //! 同期 I/O のままだと、固まったサーバーを相手に `ReadFile` がいつまでも戻らず、
-//! 呼び出し元が期限を守れない。この crate の `unsafe` はここに閉じ込めてある。
+//! 呼び出し元が期限を守れない。待ちはもう 1 つのイベント（`cancel`）でも中断できる。
+//! この crate の `unsafe` はここと `event.rs` に閉じ込めてある。
 
 use std::io::{self, Read, Write};
 use std::time::{Duration, Instant};
@@ -16,8 +17,10 @@ use windows::Win32::Storage::FileSystem::{
 };
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::Pipes::WaitNamedPipeW;
-use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+use windows::Win32::System::Threading::{CreateEventW, INFINITE, WaitForMultipleObjects};
 use windows::core::PCWSTR;
+
+use crate::event::Event;
 
 /// 全インスタンスが使用中（`ERROR_PIPE_BUSY`）のとき、1 回に待つ最長の時間。
 const BUSY_WAIT_SLICE: Duration = Duration::from_millis(10);
@@ -29,8 +32,12 @@ pub struct PipeConnection {
 }
 
 impl PipeConnection {
-    /// `deadline` までに開けなければ `TimedOut`。サーバーがいなければ `NotFound`。
-    pub fn connect(name: &str, deadline: Instant) -> io::Result<Self> {
+    /// 中断を `Interrupted` にしないのは、`read_exact` と `write_all` が `Interrupted` を
+    /// 再試行してしまい、中断が効かなくなるため。
+    ///
+    /// `deadline` までに開けなければ `TimedOut`、`cancel` が立てば `ConnectionAborted`。
+    /// サーバーがいなければ `NotFound`。
+    pub fn connect(name: &str, deadline: Instant, cancel: &Event) -> io::Result<Self> {
         let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
         loop {
             // SAFETY: `wide` は NUL 終端で、呼び出しの間だけ生きていれば足りる。
@@ -49,7 +56,7 @@ impl PipeConnection {
             match opened {
                 Ok(handle) => return Self::with_event(handle),
                 Err(e) if win32_code(&e) == Some(ERROR_PIPE_BUSY.0) => {
-                    wait_for_free_instance(&wide, deadline)?;
+                    wait_for_free_instance(&wide, deadline, cancel)?;
                 }
                 Err(e) => return Err(to_io(e)),
             }
@@ -68,11 +75,12 @@ impl PipeConnection {
         }
     }
 
-    /// `deadline` を過ぎると `TimedOut` を返す `Read` / `Write` として使う。
-    pub fn with_deadline(&mut self, deadline: Instant) -> Deadlined<'_> {
+    /// `deadline` を過ぎると `TimedOut`、`cancel` が立つと `ConnectionAborted` を返す `Read` / `Write` として使う。
+    pub fn with_deadline<'a>(&'a mut self, deadline: Instant, cancel: &'a Event) -> Deadlined<'a> {
         Deadlined {
             conn: self,
             deadline,
+            cancel,
         }
     }
 
@@ -80,6 +88,7 @@ impl PipeConnection {
     fn transfer(
         &mut self,
         deadline: Instant,
+        cancel: &Event,
         start: impl FnOnce(*mut OVERLAPPED) -> windows::core::Result<()>,
     ) -> io::Result<usize> {
         let mut overlapped = OVERLAPPED {
@@ -89,8 +98,9 @@ impl PipeConnection {
         match start(&mut overlapped) {
             Ok(()) => {}
             Err(e) if win32_code(&e) == Some(ERROR_IO_PENDING.0) => {
-                if !self.wait(deadline) {
-                    return self.cancel_and_drain(&overlapped);
+                let outcome = self.wait(deadline, cancel);
+                if outcome != Wait::Done {
+                    return self.cancel_and_drain(&overlapped, outcome);
                 }
             }
             Err(e) => return Err(to_io(e)),
@@ -98,20 +108,33 @@ impl PipeConnection {
         self.result(&overlapped, false)
     }
 
-    fn wait(&self, deadline: Instant) -> bool {
+    fn wait(&self, deadline: Instant, cancel: &Event) -> Wait {
         let remaining = deadline.saturating_duration_since(Instant::now());
-        let millis = u32::try_from(remaining.as_millis()).unwrap_or(u32::MAX);
-        // SAFETY: `event` は自分が作った有効なイベント。
-        unsafe { WaitForSingleObject(self.event, millis) == WAIT_OBJECT_0 }
+        // INFINITE は「期限なし」の意味なので、あふれた分はその 1 つ手前に丸める。
+        let millis =
+            u32::try_from(remaining.as_millis()).map_or(INFINITE - 1, |m| m.min(INFINITE - 1));
+        let handles = [self.event, cancel.handle()];
+        // SAFETY: 2 つとも有効なイベントで、呼び出しの間は生きている。
+        let signaled = unsafe { WaitForMultipleObjects(&handles, false, millis) };
+        match signaled.0.wrapping_sub(WAIT_OBJECT_0.0) {
+            0 => Wait::Done,
+            1 => Wait::Cancelled,
+            _ => Wait::TimedOut,
+        }
     }
 
-    /// 期限切れの I/O を取り消す。バッファーを OS が触り終えるまで、必ず完了を待つ。
-    fn cancel_and_drain(&self, overlapped: &OVERLAPPED) -> io::Result<usize> {
+    /// 期限切れや中断された I/O を取り消す。バッファーを OS が触り終えるまで、必ず完了を待つ。
+    fn cancel_and_drain(&self, overlapped: &OVERLAPPED, why: Wait) -> io::Result<usize> {
         // SAFETY: `overlapped` は未完了の I/O を始めたもの。
         let _ = unsafe { CancelIoEx(self.handle, Some(overlapped)) };
         // 取り消しの直前に完了していたなら、その結果を捨てずに返す。
-        self.result(overlapped, true)
-            .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))
+        self.result(overlapped, true).map_err(|_| {
+            let kind = match why {
+                Wait::Cancelled => io::ErrorKind::ConnectionAborted,
+                _ => io::ErrorKind::TimedOut,
+            };
+            io::Error::from(kind)
+        })
     }
 
     fn result(&self, overlapped: &OVERLAPPED, wait: bool) -> io::Result<usize> {
@@ -133,15 +156,23 @@ impl Drop for PipeConnection {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Wait {
+    Done,
+    TimedOut,
+    Cancelled,
+}
+
 pub struct Deadlined<'a> {
     conn: &'a mut PipeConnection,
     deadline: Instant,
+    cancel: &'a Event,
 }
 
 impl Read for Deadlined<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let handle = self.conn.handle;
-        let result = self.conn.transfer(self.deadline, |ov| {
+        let result = self.conn.transfer(self.deadline, self.cancel, |ov| {
             // SAFETY: `buf` と `ov` は `transfer` が I/O の完了まで生かす。
             unsafe { ReadFile(handle, Some(&mut *buf), None, Some(ov)) }
         });
@@ -156,7 +187,7 @@ impl Read for Deadlined<'_> {
 impl Write for Deadlined<'_> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         let handle = self.conn.handle;
-        self.conn.transfer(self.deadline, |ov| {
+        self.conn.transfer(self.deadline, self.cancel, |ov| {
             // SAFETY: `buf` と `ov` は `transfer` が I/O の完了まで生かす。
             unsafe { WriteFile(handle, Some(buf), None, Some(ov)) }
         })
@@ -167,7 +198,10 @@ impl Write for Deadlined<'_> {
     }
 }
 
-fn wait_for_free_instance(wide_name: &[u16], deadline: Instant) -> io::Result<()> {
+fn wait_for_free_instance(wide_name: &[u16], deadline: Instant, cancel: &Event) -> io::Result<()> {
+    if cancel.is_set() {
+        return Err(io::ErrorKind::ConnectionAborted.into());
+    }
     let remaining = deadline.saturating_duration_since(Instant::now());
     if remaining.is_zero() {
         return Err(io::ErrorKind::TimedOut.into());

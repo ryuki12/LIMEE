@@ -14,5 +14,14 @@ pub enum Request {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Response {
-    Converted { seq: u64, segments: Vec<Segment> },
+    Converted {
+        seq: u64,
+        segments: Vec<Segment>,
+    },
+    /// 変換エンジンが答えを出せなかった（読み込み中・推論の失敗・時間切れ）。
+    /// 読みをそのまま `Converted` で返すと、本物の答えと区別できず、
+    /// 呼び出し側が良い変換をかなで上書きしてしまうので、答えがないことを別に言う。
+    NoAnswer {
+        seq: u64,
+    },
 }

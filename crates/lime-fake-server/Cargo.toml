@@ -1,0 +1,11 @@
+[package]
+name = "lime-fake-server"
+description = "LIME: a scripted pipe server for tests of the client and the DLL (not shipped)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+lime-protocol = { version = "0.1.0", path = "../lime-protocol" }
+windows = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Pipes"] }
