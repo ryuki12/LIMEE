@@ -264,3 +264,83 @@ fn a_composition_that_ended_is_not_refined() {
     assert!(!s.refine(KANA, ANSWER));
     assert!(s.view().preedit.is_empty());
 }
+
+mod carried_over {
+    use super::*;
+
+    fn answered() -> Session {
+        let mut s = typed(ROMAJI);
+        s.refine(KANA, ANSWER);
+        s
+    }
+
+    #[test]
+    fn a_letter_not_yet_settled_does_not_bring_the_dictionary_text_back() {
+        let mut s = answered();
+        type_str(&mut s, "f");
+        assert_eq!(
+            texts(&s.view()),
+            [
+                ("今日は", SegmentStyle::Live),
+                ("雨が", SegmentStyle::Live),
+                ("f", SegmentStyle::Pending)
+            ]
+        );
+        assert_eq!(s.refine_request(), None, "the reading is the same");
+    }
+
+    #[test]
+    fn typing_on_keeps_the_answered_words_but_the_last_bunsetsu() {
+        let mut s = answered();
+        type_str(&mut s, "fu");
+        assert_eq!(bunsetsu(&s), ["今日は", "飴が", "ふ"]);
+        assert_eq!(s.refine_request().as_deref(), Some("きょうはあめがふ"));
+    }
+
+    #[test]
+    fn the_next_answer_replaces_everything() {
+        let mut s = answered();
+        type_str(&mut s, "fu");
+        assert!(s.refine("きょうはあめがふ", "今日は雨がふ"));
+        assert_eq!(bunsetsu(&s), ["今日は", "雨が", "ふ"]);
+    }
+
+    #[test]
+    fn backspace_keeps_the_answered_words_that_still_fit() {
+        let mut s = answered();
+        type_str(&mut s, "fu");
+        s.refine("きょうはあめがふ", "今日は雨がふ");
+        assert_eq!(bunsetsu(&s), ["今日は", "雨が", "ふ"]);
+        s.handle(Key::Backspace);
+        assert_eq!(bunsetsu(&s), ["今日は", "雨が"]);
+        assert_eq!(
+            s.refine_request().as_deref(),
+            Some(KANA),
+            "what an answer for the shorter text says is not known yet"
+        );
+        s.handle(Key::Backspace);
+        assert_eq!(bunsetsu(&s), ["今日は", "飴"]);
+        assert_eq!(s.refine_request().as_deref(), Some("きょうはあめ"));
+    }
+
+    #[test]
+    fn what_is_carried_is_what_the_candidates_and_enter_use() {
+        let mut s = answered();
+        type_str(&mut s, "fu");
+        assert_eq!(s.handle(Key::Enter).commit.as_deref(), Some("今日は飴がふ"));
+        let mut s = answered();
+        type_str(&mut s, "fu");
+        s.handle(Key::Space);
+        assert_eq!(candidates(&s)[0], "今日は");
+    }
+
+    #[test]
+    fn without_an_answer_every_key_converts_afresh() {
+        let mut s = typed("kyouhaamega");
+        type_str(&mut s, "fu");
+        assert_eq!(bunsetsu(&s), ["京は", "飴が", "ふ"]);
+        let mut s = typed("kyouhaamega");
+        s.refine("きょうは", "今日は");
+        assert_eq!(bunsetsu(&s), ["京は", "飴が"]);
+    }
+}

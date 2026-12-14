@@ -1,6 +1,6 @@
 //! Live conversion: the whole input is re-converted after every keystroke.
 
-use crate::converter::Segment;
+use crate::converter::{Basis, Segment, Shown};
 use crate::learning::{bunsetsu_key, raw_input_key};
 use crate::romaji::RomajiConverter;
 
@@ -17,30 +17,20 @@ enum Rendering {
     Forced(FunctionKey),
 }
 
-/// Where the shown conversion comes from.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Basis {
-    /// The dictionary alone.
-    Dictionary,
-    /// The neural engine's answer for exactly the kana typed so far, read back as words.
-    Answer,
-}
-
 #[derive(Clone)]
 pub(super) struct Live {
     romaji: RomajiConverter,
     typed: Typed,
     /// Conversion of the settled kana; kept so that `view` does not convert again.
-    converted: Vec<Segment>,
+    shown: Shown,
     /// The whole input is a typed text the user chose before, shown as one segment.
     learned_typed: bool,
-    basis: Basis,
     rendering: Rendering,
 }
 
-fn joined(segments: &[Segment]) -> String {
-    segments.iter().map(|s| s.surface.as_str()).collect()
-}
+/// How many of the last bunsetsu of an answer are converted again together with the text
+/// typed after it (docs/TECH.md "ちらつき").
+const RECONVERT_LAST: usize = 1;
 
 /// A capital starts an alphabet run, as Shift+letter does in other IMEs.
 fn starts_composition(c: char) -> bool {
@@ -68,9 +58,8 @@ impl Live {
         let empty = Live {
             romaji: RomajiConverter::new(),
             typed: Typed::default(),
-            converted: Vec::new(),
+            shown: Shown::plain(Vec::new()),
             learned_typed: false,
-            basis: Basis::Dictionary,
             rendering: Rendering::Converted,
         };
         let live = empty.typed(c, ctx);
@@ -154,14 +143,16 @@ impl Live {
     fn reconvert(mut self, ctx: &Ctx) -> Live {
         let learned = self.learned_text(ctx);
         self.learned_typed = learned.is_some();
-        self.basis = Basis::Dictionary;
-        self.converted = match learned {
-            Some(surface) => vec![Segment::literal(
+        self.shown = match learned {
+            Some(surface) => Shown::plain(vec![Segment::literal(
                 self.romaji.kana().to_string(),
                 surface,
                 ctx.dict.unknown_pos(),
-            )],
-            None => self.convert_runs(ctx),
+            )]),
+            None if self.typed.has_alphabet() => Shown::plain(self.convert_runs(ctx)),
+            None => self
+                .shown
+                .continued(&ctx.converter(), self.romaji.kana(), RECONVERT_LAST),
         };
         self
     }
@@ -177,9 +168,6 @@ impl Live {
     /// Kana runs go through the converter; an alphabet run is one segment as typed.
     fn convert_runs(&self, ctx: &Ctx) -> Vec<Segment> {
         let converter = ctx.converter();
-        if !self.typed.has_alphabet() {
-            return converter.convert(self.romaji.kana());
-        }
         self.typed
             .runs()
             .into_iter()
@@ -230,7 +218,7 @@ impl Live {
     pub(super) fn refine_request(&self, ctx: &Ctx) -> Option<String> {
         let kana = self.romaji.kana();
         let askable = self.rendering == Rendering::Converted
-            && self.basis == Basis::Dictionary
+            && self.shown.basis() != Basis::Answer
             && !self.typed.has_alphabet()
             && !kana.is_empty()
             && !self.decided_by_learning(kana, ctx);
@@ -250,17 +238,16 @@ impl Live {
         if self.refine_request(ctx).as_deref() != Some(kana) {
             return false;
         }
-        let Some(segments) = ctx.converter().convert_to(kana, surface) else {
+        let Some(shown) = self.shown.answered(&ctx.converter(), kana, surface) else {
             return false;
         };
-        let changed = joined(&segments) != joined(&self.converted);
-        self.converted = segments;
-        self.basis = Basis::Answer;
+        let changed = shown.text() != self.shown.text();
+        self.shown = shown;
         changed
     }
 
     pub(super) fn converted(&self) -> &[Segment] {
-        &self.converted
+        self.shown.segments()
     }
 
     pub(super) fn typed_runs(&self) -> &Typed {
@@ -287,7 +274,7 @@ impl Live {
     pub(super) fn commit_text(self, ctx: &Ctx) -> String {
         let live = self.settled(ctx);
         match live.rendering {
-            Rendering::Converted => live.converted.iter().map(|s| s.surface.as_str()).collect(),
+            Rendering::Converted => live.shown.text(),
             Rendering::Forced(key) => {
                 let text = live.forced_text(key);
                 if forces_typed_letters(key) && !live.typed.has_alphabet() {
@@ -304,7 +291,8 @@ impl Live {
             return vec![segment(self.forced_text(key), SegmentStyle::Live)];
         }
         let live = self
-            .converted
+            .shown
+            .segments()
             .iter()
             .map(|s| segment(s.surface.clone(), SegmentStyle::Live));
         let pending = self.romaji.pending();

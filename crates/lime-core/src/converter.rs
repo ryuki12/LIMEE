@@ -8,9 +8,11 @@ mod bunsetsu;
 mod constrained;
 mod keeping;
 mod learned;
+mod shown;
 mod target;
 
 pub use bunsetsu::{MIN_HEAD_CHARS_TO_LEARN_ALONE, Segment, Word};
+pub use shown::{Basis, Shown};
 
 use crate::dict::{Dictionary, PosKind};
 use crate::learning::{Learning, bunsetsu_key};
