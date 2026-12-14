@@ -24,6 +24,9 @@ pub struct ReadBack {
     pub attempt: Duration,
 }
 
+/// 組み立てられなくなる所を見せる、前後の文字数。
+const CONTEXT_CHARS: usize = 6;
+
 fn surfaces(segments: &[lime_core::Segment]) -> String {
     segments.iter().map(|s| s.surface.as_str()).collect()
 }
@@ -53,6 +56,16 @@ fn right(record: &Record, text: &str) -> bool {
     record.item.answers.iter().any(|a| a == text)
 }
 
+/// 辞書の語で読みから組み立てられる所までの終わりの数文字と、そこから先の数文字。
+fn unspelled(report: &Report, item: &Item, answer: &str) -> String {
+    let spelled = DictConverter::new(report.dict).spelled_chars(&item.kana, answer);
+    let before: Vec<char> = answer.chars().take(spelled).collect();
+    let near_end = before.len().saturating_sub(CONTEXT_CHARS);
+    let spelled_end: String = before[near_end..].iter().collect();
+    let rest: String = answer.chars().skip(spelled).take(CONTEXT_CHARS).collect();
+    format!("...{spelled_end} | {rest}")
+}
+
 fn print_rejected(report: &Report) {
     println!("Rejected answers (the dictionary's text is shown instead):");
     for record in report.records.iter().filter(|r| !r.read_back.accepted) {
@@ -61,14 +74,13 @@ fn print_rejected(report: &Report) {
         println!("#{} {}", item.index, item.kana);
         println!("  expected:   {}", answers_of(item));
         println!(
-            "  neural:     {} [{}; the check by dictionary words says {}]",
+            "  neural:     {} [{}]",
             record.neural.text,
             verdict(&record.neural.text),
-            if report.backed(&item.kana, &record.neural.text) {
-                "backed"
-            } else {
-                "not backed"
-            },
+        );
+        println!(
+            "  stops being spelled at: {}",
+            unspelled(report, item, &record.neural.text)
         );
         println!(
             "  dictionary: {} [{}]",

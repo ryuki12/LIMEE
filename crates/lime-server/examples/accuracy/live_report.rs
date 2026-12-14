@@ -3,7 +3,10 @@
 use lime_core::converter::Shown;
 use lime_core::{Converter, Dictionary};
 
-use crate::live::{Arrival, Outcome, Rule, Typing, answers_only, delete_from_end, type_sentence};
+use crate::live::{
+    Arrival, Outcome, Rule, Typing, answers_only, delete_from_end, type_sentence,
+    unreadable_prefixes,
+};
 use crate::neural::Engine;
 
 /// 打ち終えたあとに消す文字数。
@@ -26,7 +29,10 @@ const ARRIVALS: [(Arrival, &str); 3] = [
 const TYPING_RULES: [(Rule, &str); 6] = [
     (Rule::DictionaryOnly, "dictionary only (no answers; today)"),
     (Rule::NoCarry, "no carry-over"),
-    (Rule::Carry { last: 0 }, "carry over all"),
+    (
+        Rule::Carry { last: 0 },
+        "carry over every settled bunsetsu (chosen)",
+    ),
     (
         Rule::Carry { last: 1 },
         "carry over all but the last bunsetsu",
@@ -138,6 +144,10 @@ pub fn print(dict: &Dictionary, typings: &[Typing]) {
     println!(
         "{rejected} sentences whose last answer is not read back are left out of the final-text check."
     );
+    let (unreadable, prefixes) = unreadable_prefixes(dict, typings);
+    println!(
+        "{unreadable} of the {prefixes} answers to a prefix are not read back (mostly the engine finishing a word that is not typed yet); the screen is left as it is for them.\n"
+    );
     println!(
         "Reversals (a word shown, then another, then the first again) while typing {} sentences kana by kana. Counted per word, in the text already shown.\n",
         typings.len()
@@ -155,7 +165,7 @@ pub fn print(dict: &Dictionary, typings: &[Typing]) {
         }
         if arrival == Arrival::InTime {
             let floor = Row::of(
-                "floor: each answer shown as it is (the engine's own changes)",
+                "floor: each answer read back is shown as it is (the engine's own changes)",
                 typings,
                 |t| (answers_only(dict, t), String::new()),
                 None,

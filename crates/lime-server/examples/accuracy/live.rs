@@ -239,20 +239,35 @@ pub fn type_sentence(
     display.finish()
 }
 
-/// 各接頭辞に、その答えだけを見せたときの行き来。辞書の変換を挟まないので、これより
-/// 減らせない（ニューラルの答えが、読みを 1 文字足すたびに変わる分）。
+/// 各接頭辞に、その答えだけを見せたときの行き来。読み直せない答えは、表示を変えない。
+/// 辞書の変換を挟まないので、これより減らせない（ニューラルの答えが、読みを 1 文字足す
+/// たびに変わる分）。
 pub fn answers_only(dict: &Dictionary, typing: &Typing) -> Outcome {
     let converter = Converter::new(dict);
     let mut display = Display::new(&converter);
     for chars in 1..=typing.kana.len() {
         let kana = typing.prefix(chars);
         let dictionary = Shown::dictionary(&converter, &kana);
-        let shown = dictionary
-            .answered(&converter, &kana, typing.answer(chars))
-            .unwrap_or(dictionary);
-        display.show(shown);
+        if let Some(shown) = dictionary.answered(&converter, &kana, typing.answer(chars)) {
+            display.show(shown);
+        }
     }
     display.finish().0
+}
+
+/// 先頭 1 文字、2 文字、…の接頭辞のうち、答えを読み直せない数と、接頭辞の総数。
+pub fn unreadable_prefixes(dict: &Dictionary, typings: &[Typing]) -> (usize, usize) {
+    let converter = Converter::new(dict);
+    let mut unreadable = 0;
+    let mut total = 0;
+    for typing in typings {
+        for chars in 1..=typing.kana.len() {
+            let kana = typing.prefix(chars);
+            total += 1;
+            unreadable += usize::from(converter.convert_to(&kana, typing.answer(chars)).is_none());
+        }
+    }
+    (unreadable, total)
 }
 
 /// 文を打ち終えてから、Backspace で `deletions` 文字消すまでの行き来。打つ間の行き来は
