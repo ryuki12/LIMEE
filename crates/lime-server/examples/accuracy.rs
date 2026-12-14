@@ -14,11 +14,18 @@
 //!
 //! ニューラルは、既定では時間で打ち切らない。サーバーと同じ 250 ms の上限を掛けたいときは
 //! `--server-budget` を付ける（CPU が混んでいると、時間切れの分だけ答えが変わる）。
+//!
+//! `--live` は、正解率の代わりに、文を 1 文字ずつ打ったときの表示の行き来（ちらつき）を測る
+//! （`accuracy/live.rs`）。各接頭辞の答えを先に集めるので、全 200 件で 1〜2 分かかる。
 
 #[path = "accuracy/data.rs"]
 mod data;
 #[path = "accuracy/faithful.rs"]
 mod faithful;
+#[path = "accuracy/live.rs"]
+mod live;
+#[path = "accuracy/live_report.rs"]
+mod live_report;
 #[path = "accuracy/neural.rs"]
 mod neural;
 #[path = "accuracy/read_back.rs"]
@@ -47,6 +54,7 @@ struct Args {
     failures: bool,
     reverse: bool,
     server_budget: bool,
+    live: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -54,12 +62,14 @@ fn parse_args() -> Result<Args, String> {
         failures: false,
         reverse: false,
         server_budget: false,
+        live: false,
     };
     for arg in std::env::args().skip(1) {
         match arg.as_str() {
             "--failures" => args.failures = true,
             "--reverse" => args.reverse = true,
             "--server-budget" => args.server_budget = true,
+            "--live" => args.live = true,
             other => return Err(format!("unknown argument {other:?}")),
         }
     }
@@ -136,6 +146,14 @@ fn run(args: &Args) -> Result<(), String> {
         Dictionary::open(&dict_path).map_err(|e| format!("{}: {e:?}", dict_path.display()))?;
     let model_dir = find_model_dir(&exe_dir()).ok_or("no model: run `cargo xtask model`")?;
     let engine = Engine::load(&model_dir, args.server_budget.then_some(CONVERT_BUDGET))?;
+    if args.live {
+        let typings: Vec<_> = items
+            .iter()
+            .map(|item| live_report::typing_of(&engine, &item.kana))
+            .collect();
+        live_report::print(&dict, &typings);
+        return Ok(());
+    }
 
     // 1 回目は辞書のページが読み込まれる分が混ざるので、時間は 2 回目で測る。
     convert_all(&items, args.reverse, |_, item| {
