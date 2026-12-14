@@ -1,3 +1,8 @@
+// サインイン時に黒い窓を開かない。メッセージは `console` が親のコンソールにつなぐ。
+#![windows_subsystem = "windows"]
+
+mod console;
+
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -17,6 +22,7 @@ struct Args {
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    console::attach_parent_console();
     let args = match parse_args(std::env::args().skip(1)) {
         Ok(args) => args,
         Err(message) => {
