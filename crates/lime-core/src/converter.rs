@@ -8,6 +8,7 @@ mod bunsetsu;
 mod constrained;
 mod keeping;
 mod learned;
+mod numeral;
 mod shown;
 mod target;
 
@@ -27,8 +28,10 @@ const NO_NODE: u32 = u32::MAX;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Source {
     Entry(usize),
-    /// Index into `Lattice::learned`: a name the user taught that the dictionary has no word for.
+    /// Index into `Lattice::texts`: a name the user taught that the dictionary has no word for.
     Learned(usize),
+    /// Index into `Lattice::texts`: a number the text writes in digits (`constrained`).
+    Digits(usize),
     /// A char nothing covers, shown as typed.
     Unknown,
 }
@@ -68,7 +71,7 @@ struct Lattice {
     /// Right id of what comes before the text; BOS unless the text continues words already shown.
     before: u16,
     nodes: Vec<Node>,
-    learned: Vec<String>,
+    texts: Vec<String>,
     /// Per byte offset: head of the list of nodes that end there.
     ending_at: Vec<u32>,
 }
@@ -78,7 +81,7 @@ impl Lattice {
         Lattice {
             before,
             nodes: Vec::with_capacity(len * 8),
-            learned: Vec::new(),
+            texts: Vec::new(),
             ending_at: vec![NO_NODE; len + 1],
         }
     }
@@ -196,10 +199,10 @@ impl<'a> Converter<'a> {
         }
         for name in self.names_at(kana, start) {
             let reach = self.reach_cached(lattice, memo, (start, 0), name.left_id);
-            lattice.learned.push(name.surface);
+            lattice.texts.push(name.surface);
             let node = Node {
                 start,
-                source: Source::Learned(lattice.learned.len() - 1),
+                source: Source::Learned(lattice.texts.len() - 1),
                 left_id: name.left_id,
                 right_id: name.right_id,
                 cost: name.cost,
@@ -294,7 +297,7 @@ impl<'a> Converter<'a> {
     fn surface_of(&self, lattice: &Lattice, node: &Node, reading: &str) -> String {
         match node.source {
             Source::Entry(index) => self.dict.surface(index).to_string(),
-            Source::Learned(index) => lattice.learned[index].clone(),
+            Source::Learned(index) | Source::Digits(index) => lattice.texts[index].clone(),
             Source::Unknown => node.shown.map_or_else(|| reading.to_string(), String::from),
         }
     }

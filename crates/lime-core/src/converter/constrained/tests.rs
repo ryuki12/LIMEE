@@ -171,6 +171,73 @@ fn the_result_carries_the_words_and_ids_of_the_dictionary() {
     assert_eq!(segments[0].tail_surface(), "は");
 }
 
+mod numerals {
+    use super::*;
+
+    const DIGIT: u16 = 2;
+    const SUFFIX: u16 = 3;
+
+    // に is the digit 2 as a dictionary word; にせんご is no word, but a number.
+    const WORDS: [Word; 6] = [
+        ("に", "2", DIGIT, DIGIT, 1000),
+        ("に", "似", NOUN, NOUN, 2500),
+        ("せん", "戦", NOUN, NOUN, 2400),
+        ("ご", "5", DIGIT, DIGIT, 1400),
+        ("ねん", "年", SUFFIX, SUFFIX, 100),
+        ("にち", "日", SUFFIX, SUFFIX, 100),
+    ];
+
+    fn read(kana: &str, surface: &str) -> Option<Vec<Vec<(String, String)>>> {
+        let kinds = [(DIGIT, PosKind::Number), (SUFFIX, PosKind::Attached)];
+        let d = dict_with_kinds(&WORDS, 4, &[], NOUN, &kinds);
+        let segments = Converter::new(&d).convert_to(kana, surface)?;
+        Some(
+            segments
+                .iter()
+                .map(|s| {
+                    s.words
+                        .iter()
+                        .map(|w| (w.reading.clone(), w.surface.clone()))
+                        .collect()
+                })
+                .collect(),
+        )
+    }
+
+    fn word(reading: &str, surface: &str) -> (String, String) {
+        (reading.to_owned(), surface.to_owned())
+    }
+
+    #[test]
+    fn a_number_read_in_kana_is_spelled_by_its_digits() {
+        assert_eq!(
+            read("にせんごねん", "2005年"),
+            Some(vec![vec![word("にせんご", "2005"), word("ねん", "年")]])
+        );
+    }
+
+    #[test]
+    fn the_digits_are_those_of_the_number() {
+        assert_eq!(read("にせんごねん", "2004年"), None);
+        assert_eq!(read("にせんごねん", "2500年"), None);
+        assert_eq!(read("にせんごねん", "二千五年"), None);
+    }
+
+    #[test]
+    fn full_width_digits_match_too() {
+        let shown = read("にせんごねん", "２００５年").expect("spelled");
+        assert_eq!(shown[0][0], word("にせんご", "2005"));
+    }
+
+    #[test]
+    fn a_single_digit_is_still_the_dictionarys_word() {
+        assert_eq!(
+            read("にねん", "2年"),
+            Some(vec![vec![word("に", "2"), word("ねん", "年")]])
+        );
+    }
+}
+
 mod learning {
     use super::*;
 

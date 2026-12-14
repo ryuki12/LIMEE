@@ -49,3 +49,14 @@ fn what_the_user_chose_wins_over_the_text() {
     let text: String = segments.iter().map(|s| s.surface.as_str()).collect();
     assert_eq!(text, "鼻が痛い");
 }
+
+#[test]
+fn a_number_read_in_kana_is_spelled_by_the_digits_the_engine_writes() {
+    let shown = bunsetsu(
+        "にせんごねんくがつにじゅうろくにちのほうそうをもってそつぎょう",
+        "2005年9月26日の放送をもって卒業",
+    )
+    .expect("the numbers are spelled by their digits");
+    assert_eq!(shown.concat(), "2005年9月26日の放送をもって卒業");
+    assert_eq!(bunsetsu("にせんごねん", "2006年"), None);
+}

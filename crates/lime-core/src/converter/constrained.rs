@@ -10,6 +10,7 @@
 //! The lattice is the one of `Converter::words`, with the position in the text as part of
 //! where an edge ends, so only edges that continue the text can follow each other.
 
+use super::numeral::numerals;
 use super::target::Target;
 use super::{
     BOUNDARY_POS, Converter, Lattice, NO_NODE, Node, Segment, Source, UNKNOWN_CHAR_COST, Word,
@@ -86,6 +87,7 @@ impl Converter<'_> {
             };
             lattice.push(end, node);
         }
+        self.expand_numerals(lattice, memo, kana, (start, at), target);
         let Some(c) = rest.chars().next() else {
             return;
         };
@@ -107,6 +109,77 @@ impl Converter<'_> {
             lattice.push(start + c.len_utf8(), node);
         }
     }
+}
+
+impl Converter<'_> {
+    /// A number read in kana, where the text has its digits. It connects as the dictionary's
+    /// own digit words do, since the dictionary has no word for a number.
+    fn expand_numerals(
+        &self,
+        lattice: &mut Lattice,
+        memo: &mut Vec<super::Reach>,
+        kana: &str,
+        (start, at): (usize, usize),
+        target: &Target,
+    ) {
+        for (len, value) in numerals(&kana[start..]) {
+            let digits = value.to_string();
+            let Some(target_end) = target.spelled_by(at, &digits) else {
+                continue;
+            };
+            let Some(digit) = self.digit_word() else {
+                return;
+            };
+            let reach = self.reach_cached(lattice, memo, (start, at), digit.left_id);
+            lattice.texts.push(digits);
+            let node = Node {
+                start,
+                source: Source::Digits(lattice.texts.len() - 1),
+                left_id: digit.left_id,
+                right_id: digit.right_id,
+                cost: i32::from(digit.cost),
+                total: reach.cost + i32::from(digit.cost),
+                prev: reach.prev,
+                next_ending_here: NO_NODE,
+                target_end,
+                shown: None,
+            };
+            lattice.push(start + len, node);
+        }
+    }
+
+    /// The dictionary's cheapest word for a single Arabic digit, found by the reading of
+    /// the digits one to nine.
+    fn digit_word(&self) -> Option<DigitWord> {
+        DIGIT_READINGS.iter().find_map(|reading| {
+            self.dict
+                .lookup(reading)
+                .find(|e| e.surface().chars().all(|c| c.is_ascii_digit()))
+                .map(|e| DigitWord {
+                    left_id: e.left_id,
+                    right_id: e.right_id,
+                    cost: e.cost,
+                })
+        })
+    }
+}
+
+const DIGIT_READINGS: [&str; 9] = [
+    "いち",
+    "に",
+    "さん",
+    "よん",
+    "ご",
+    "ろく",
+    "なな",
+    "はち",
+    "きゅう",
+];
+
+struct DigitWord {
+    left_id: u16,
+    right_id: u16,
+    cost: i16,
 }
 
 #[cfg(test)]
