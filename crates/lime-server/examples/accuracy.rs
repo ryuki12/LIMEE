@@ -21,6 +21,8 @@ mod data;
 mod faithful;
 #[path = "accuracy/neural.rs"]
 mod neural;
+#[path = "accuracy/read_back.rs"]
+mod read_back;
 #[path = "accuracy/report.rs"]
 mod report;
 #[path = "accuracy/score.rs"]
@@ -34,6 +36,7 @@ use data::{Item, load_items};
 use lime_core::{Converter as DictConverter, Dictionary};
 use lime_server::{Converter, KarukanRefiner, NeuralConverter, find_model_dir, inference_threads};
 use neural::{CONVERT_BUDGET, Engine, Output};
+use read_back::read_back;
 use report::{Record, Report};
 
 const DATA_FILE: &str = "data/ajimee/evaluation_items.json";
@@ -89,16 +92,16 @@ fn join_surfaces(segments: &[lime_protocol::Segment]) -> String {
 }
 
 /// `items` を順に（`reverse` なら逆順に）変換して、項目の並びのまま返す。
-fn convert_all(
+fn convert_all<T: Clone>(
     items: &[Item],
     reverse: bool,
-    mut convert: impl FnMut(usize, &Item) -> Output,
-) -> Vec<Output> {
+    mut convert: impl FnMut(usize, &Item) -> T,
+) -> Vec<T> {
     let mut order: Vec<usize> = (0..items.len()).collect();
     if reverse {
         order.reverse();
     }
-    let mut outputs: Vec<Option<Output>> = vec![None; items.len()];
+    let mut outputs: Vec<Option<T>> = vec![None; items.len()];
     for at in order {
         outputs[at] = Some(convert(at, &items[at]));
     }
@@ -152,6 +155,13 @@ fn run(args: &Args) -> Result<(), String> {
         }
     });
     let production = production_answers(&items, &model_dir)?;
+    // 辞書と同じく、1 回目は辞書のページが読み込まれる分が混ざるので、時間は 2 回目で測る。
+    convert_all(&items, args.reverse, |at, item| {
+        read_back(&dict, item, &neural[at].text)
+    });
+    let read_backs = convert_all(&items, args.reverse, |at, item| {
+        read_back(&dict, item, &neural[at].text)
+    });
 
     let records: Vec<Record> = items
         .iter()
@@ -161,6 +171,7 @@ fn run(args: &Args) -> Result<(), String> {
             dictionary: dictionary[at].clone(),
             neural: neural[at].clone(),
             neural_ctx: neural_ctx[at].clone(),
+            read_back: read_backs[at].clone(),
             production: production[at].clone(),
         })
         .collect();

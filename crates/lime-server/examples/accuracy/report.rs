@@ -12,6 +12,7 @@ use tokenizers::Tokenizer;
 use crate::data::Item;
 use crate::faithful::is_backed_by_reading;
 use crate::neural::{CONVERT_BUDGET, Fate, Output};
+use crate::read_back::{self, ReadBack};
 use crate::score::{Quadrant, Score, percentile, score, summarize};
 
 /// `neural.rs` が渡す新しいトークンの上限（karukan の `MAX_NEW_TOKENS`）。これに届いた出力は、
@@ -25,6 +26,8 @@ pub struct Record<'a> {
     pub dictionary: Output,
     pub neural: Output,
     pub neural_ctx: Output,
+    /// 文脈なしの答えを辞書の語で読み直したもの。IME が実際に見せる文字列。
+    pub read_back: ReadBack,
     /// サーバーが使う `NeuralConverter` の答え（文脈なし）。
     pub production: String,
 }
@@ -66,17 +69,18 @@ impl Scope {
 
 type Pick = for<'r, 'a> fn(&'r Record<'a>) -> &'r Output;
 
-const CONVERTERS: [(&str, Pick); 3] = [
+const CONVERTERS: [(&str, Pick); 4] = [
     ("dictionary", |r| &r.dictionary),
     ("neural, no context", |r| &r.neural),
     ("neural, context given", |r| &r.neural_ctx),
+    ("neural, read back", |r| &r.read_back.output),
 ];
 
 fn fold_width(text: &str) -> String {
     normalize_nfkc(text)
 }
 
-fn score_of(record: &Record, pick: Pick) -> Score {
+pub fn score_of(record: &Record, pick: Pick) -> Score {
     score(&pick(record).text, &record.item.answers)
 }
 
@@ -86,7 +90,7 @@ fn lenient_score_of(record: &Record, pick: Pick) -> Score {
     score(&fold_width(&pick(record).text), &answers)
 }
 
-fn ms(d: Duration) -> f64 {
+pub fn ms(d: Duration) -> f64 {
     d.as_secs_f64() * 1000.0
 }
 
@@ -96,6 +100,7 @@ impl Report<'_> {
         self.print_accuracy();
         self.print_quadrants();
         self.print_health();
+        read_back::print(self);
         self.print_faithfulness();
         self.print_timing();
         if failures {
@@ -258,7 +263,7 @@ impl Report<'_> {
         );
     }
 
-    fn backed(&self, reading: &str, text: &str) -> bool {
+    pub fn backed(&self, reading: &str, text: &str) -> bool {
         let words = |rest: &str| {
             self.dict
                 .common_prefix(rest)
