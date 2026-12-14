@@ -50,7 +50,7 @@ Release が出たら、[Releases](https://github.com/ryuki12/LIMEE/releases) か
 
 1. zip を展開します。
 2. `scripts\dev-install.ps1` を右クリックして「PowerShell で実行」を選びます。管理者権限の確認を許可します。
-3. `lime_tsf.dll` と `lime.dict` が `C:\Program Files\LIMEE` に置かれ、登録されます。
+3. `lime_tsf.dll`、`lime.dict`、変換サーバー（`lime-server.exe`）とそのモデルが `C:\Program Files\LIMEE` に置かれ、登録されます。変換サーバーはすぐに起動し、以後はサインインのたびに自動で起動します。
 
 ### ソースから
 
@@ -59,9 +59,14 @@ Release が出たら、[Releases](https://github.com/ryuki12/LIMEE/releases) か
 ```powershell
 cargo xtask libclang      # 省略できます。DLL には使いません。ワークスペース全体のビルドとテストに要ります
 cargo xtask dict          # Mozc の辞書から data/build/lime.dict を作ります（約 100 MB を取得）
-cargo build -p lime-tsf --release
+cargo xtask model         # ニューラル変換のモデルを取得します（約 37 MB）。libclang が先に要ります
+cargo build --release -p lime-tsf -p lime-server
 pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev-install.ps1
 ```
+
+`lime-server.exe` かモデルが無いときは、警告を出して、辞書だけの変換で入れます。あとで揃えて、もう一度実行すれば足されます。
+
+管理者権限の確認を許可すると、スクリプトは昇格した別のプロセスで入れます。変換サーバーは、昇格していない元のプロセスが起動します。管理者権限のまま起動すると、ふつうのアプリから開けないパイプができるからです。最初から管理者のターミナルで実行したときは、サーバーを起動しません。次のサインインから動きます。
 
 ### 入れたあと
 
@@ -71,6 +76,17 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev-install.ps1
 > **入れ替えたあとは、使っているアプリを再起動してください。** 開いたままのアプリは古い DLL を使い続けます。エクスプローラーなど OS が持つプロセスは、サインアウトが要ります。
 
 古い DLL と辞書は `*.old-<日時>` という名前に退避されます。使用中のものは、次に入れるときに消えます。
+
+### 裏で動くもの
+
+入れると、変換サーバー `lime-server.exe` が、ユーザーごとに 1 つ動きます。ニューラルモデルによる変換を受け持ちます。
+
+- **起動。** サインインのたびに自動で起動します（`HKLM\Software\Microsoft\Windows\CurrentVersion\Run` の `LIMEE`）。ウィンドウは開きません。
+- **確かめ方。** タスク マネージャーの「詳細」タブに `lime-server.exe` があれば動いています。
+- **止め方。** そこで「タスクの終了」を選びます。次のサインインで、また起動します。起動もやめるなら、`scripts\dev-uninstall.ps1` を実行します（「外し方と回復手順」）。
+- **メモリ。** 開発機の実測で、使用中のメモリは約 67〜84 MB、何も変換していないときの CPU はほぼ 0 でした。モデルの読み込みを終えて最初の答えが出るまで、起動から約 0.3 秒でした。モデルのファイルを OS が初めて読む起動は、もっとかかることがあります。
+- **ネットワーク。** 何も送りません。DLL とは PC の中の名前付きパイプだけで話します。実行中のサーバーに TCP と UDP の接続がないことも確かめました。モデルは実行時に取得せず、同梱のファイルを読みます。
+- **ログ。** 入力した文字は記録しません。
 
 ## 使い方
 
@@ -102,7 +118,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev-install.ps1
 ## 外し方と回復手順
 
 1. `Win` + `Space` で、別の入力方式（Microsoft IME など）に切り替えます。
-2. `scripts\dev-uninstall.ps1` を実行します（zip なら右クリックして「PowerShell で実行」）。登録を解除します。
+2. `scripts\dev-uninstall.ps1` を実行します（zip なら右クリックして「PowerShell で実行」）。登録を解除し、変換サーバーを止めて、サインイン時の起動をやめます。
 3. サインアウトするか、PC を再起動します。DLL を読み込んだままのアプリが終了します。
 4. もう一度 `scripts\dev-uninstall.ps1 -RemoveFiles` を実行します。`C:\Program Files\LIMEE` を消します。
 
@@ -145,7 +161,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-実機で確かめるときは、リリースビルドを作って `scripts/dev-install.ps1` を実行します（「入れ方」を参照）。
+実機で確かめるときは、リリースビルドを作って `scripts/dev-install.ps1` を実行します（「入れ方」を参照）。インストールの部品は `scripts/test-install-lib.ps1` で、管理者権限もレジストリも使わずに確かめられます。
 
 **ターミナルデモ**は、IME を登録せずにコアを試せます。
 
@@ -198,5 +214,6 @@ LIMEE は、みんなで育てる OSS にしたいと考えています。バグ
 
 - ソースコードは MIT ライセンスです（[LICENSE](LICENSE)）。
 - 辞書データ（`lime.dict`）は、Mozc の OSS 辞書と連接コスト表から作ります。Mozc は BSD-3-Clause、元になった IPAdic は NAIST のライセンス、沖縄辞書はパブリックドメインです。全文は [licenses/mozc-dictionary.txt](licenses/mozc-dictionary.txt) にあります。`lime.dict` を配布するときは、このファイルを同梱してください。辞書データ自体はリポジトリに含めていません。
-- ニューラル変換のモデル `jinen-v2-xsmall` は CC BY-SA 4.0 です。作者は Hitoshi Togasaki 氏で、学習データに国立国会図書館の全国書誌データを含みます。表示すべき出典を含めた全文は [licenses/jinen-v2-xsmall.txt](licenses/jinen-v2-xsmall.txt) にあります。モデルは配布 zip にもリポジトリにも含まれません。`cargo xtask model` で取得します。
+- ニューラル変換のモデル `jinen-v2-xsmall` は CC BY-SA 4.0 です。作者は Hitoshi Togasaki 氏で、学習データに国立国会図書館の全国書誌データを含みます。表示すべき出典を含めた全文は [licenses/jinen-v2-xsmall.txt](licenses/jinen-v2-xsmall.txt) にあります。モデルは配布 zip に含まれます。リポジトリには含まれず、`cargo xtask model` で取得します。
 - 依存 crate のライセンスは `cargo tree` などで確認してください。
+- 変換サーバーには、`karukan-engine`（MIT または Apache-2.0。MIT で使っています。[licenses/karukan-engine.txt](licenses/karukan-engine.txt)）と llama.cpp（MIT。[licenses/llama.cpp.txt](licenses/llama.cpp.txt)）が組み込まれています。配布 zip の `lime-server.exe` の隣にある `vcruntime140.dll` などは、Microsoft の Visual C++ ランタイムを、Visual Studio の再頒布の許可に従って同梱したものです。

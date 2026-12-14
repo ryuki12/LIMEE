@@ -34,7 +34,10 @@ try {
     Set-Content -Path (Join-Path $modelSrc $ModelFileNames[1]) -Value 'tokenizer'
     Assert-That (-not (Test-ServerPayload (Join-Path $src 'absent.exe') $modelSrc)) 'a missing exe means no server install'
 
+    Set-Content -Path (Join-Path $src $ServerRuntimeDlls[0]) -Value 'runtime'
     Copy-ServerPayload $serverSrc $modelSrc $install '20260101000000' | Out-Null
+    Assert-That (Test-Path (Join-Path $install $ServerRuntimeDlls[0])) 'a runtime DLL beside the exe is installed with it'
+    Assert-That (-not (Test-Path (Join-Path $install $ServerRuntimeDlls[1]))) 'a runtime DLL that is not there is skipped'
     Assert-That (Test-Path (Join-Path $install $ServerExeName)) 'exe is installed next to the folder root'
     $installedModel = Join-Path $install $ModelSubdir
     Assert-That ((Get-ChildItem $installedModel).Count -eq 2) 'model files land where find_model_dir looks'
@@ -53,9 +56,12 @@ try {
     $decoyExe = Join-Path $decoyDir $ServerExeName
     Copy-Item $fakeServerSource $decoyExe
     $decoy = Start-Fake $decoyExe
-    Start-InstalledServer $install
-    Start-Sleep -Milliseconds 500
-    $found = @(Get-InstalledServerProcesses $install)
+    Start-InstalledServer $install @('-t', '127.0.0.1')
+    $found = @()
+    for ($i = 0; $i -lt 50 -and $found.Count -eq 0; $i++) {
+        Start-Sleep -Milliseconds 100
+        $found = @(Get-InstalledServerProcesses $install)
+    }
     Assert-That ($found.Count -eq 1) 'only the process in the install folder is found'
     Stop-InstalledServer $install
     Assert-That (@(Get-InstalledServerProcesses $install).Count -eq 0) 'the installed server is stopped'

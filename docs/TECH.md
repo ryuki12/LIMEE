@@ -33,11 +33,11 @@ LIMEE は 2 つの実行ファイルからなります。Mozc と同じ分け方
 
 ### サーバーの起動
 
-次の 3 つは設計で、まだ実装していません。
-
-- サインイン時に起動します。インストーラーが `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` に登録します。
-- DLL がサーバーにつながらないときは、DLL がサーバーを起動します。
-- サーバーが準備できるまで、DLL は辞書による変換で動きます。
+- サインイン時に起動します。インストールのスクリプトが `HKLM\Software\Microsoft\Windows\CurrentVersion\Run` の `LIMEE` に、引用符で囲んだ `"C:\Program Files\LIMEE\lime-server.exe"` を登録します。HKCU ではなく HKLM なのは、スクリプトが管理者権限で動き、サインインする人とは別のアカウントで昇格することがあるからです。サーバーはユーザーごとに起動し、パイプ名にその人の SID が入るので、人どうしはぶつかりません。`C:\Program Files` は管理者しか書けないので、この登録は権限昇格の足がかりになりません。
+- `lime-server.exe` は GUI サブシステムなので、サインイン時にコンソールの窓が開きません。ターミナルから起動したときは、標準エラー出力が閉じていれば親のコンソールにつなぎ直して、メッセージを出します。入力した文字は記録しません。
+- スクリプトは、昇格した側ではなく、昇格していない元のプロセスからサーバーを起動します。管理者権限のまま起動したサーバーは、ふつうのアプリから開けないパイプを作るからです。最初から昇格していたときは起動せず、次のサインインを待ちます。
+- DLL はサーバーを起動しません。つながらないときは、辞書による変換だけで動き続けます。サーバーが途中で落ちたら、次のサインインまで止まったままです。
+- サーバーが準備できるまでも、同じく辞書による変換で動きます。
 
 ## 採用する技術
 
@@ -47,11 +47,41 @@ LIMEE は 2 つの実行ファイルからなります。Mozc と同じ分け方
 | Windows API | `windows` crate | MIT または Apache-2.0 | Microsoft 公式。TSF、名前付きパイプ、DirectWrite まで 1 つで扱えます |
 | 2 段目の変換 | `karukan-engine`（git 依存） | MIT または Apache-2.0 | Rust 製で、プロセス内で呼べます。読みが 1 文字ずつ伸びるときに前回の計算を使い回すので、ライブ変換に向きます |
 | 推論 | llama.cpp（`llama-cpp-2` crate 経由、karukan が使用） | MIT | CPU だけで十分に速いことを確かめました（下の実測） |
-| モデル | `jinen-v2-xsmall` Q8_0（37 MB） | CC BY-SA 4.0 | インストーラーに同梱します。ライセンス表示を同梱します |
+| モデル | `jinen-v2-xsmall` Q8_0（37 MB） | CC BY-SA 4.0 | 配布 zip に同梱します。出典の表示（`licenses/jinen-v2-xsmall.txt`）も同梱します |
 | 1 段目の辞書 | Mozc の OSS 辞書と連接コスト表 | BSD-3-Clause と NAIST（IPAdic 由来）の混在 | IME 向けに調整された語のコストと、品詞どうしの連接コストが揃っています。`cargo xtask dict` が `lime.dict` に変換します |
 | 辞書の検索 | ダブル配列トライ（`yada`） | MIT または Apache-2.0 | ファイルを mmap して、読み込み処理なしで検索できます |
 | 候補一覧のウィンドウ | Win32 のウィンドウと DirectWrite | なし（OS の機能） | DLL の中で描きます。全画面のゲームなどのために、`ITfCandidateListUIElement` にも対応します |
-| インストーラー | WiX Toolset（MSI） | MS-RL | Windows で一般的な形式です。DLL の登録、サーバーの配置、自動起動の登録、アンインストールまでを 1 つで扱えます |
+| インストーラー | 今は PowerShell スクリプト入りの zip。MSI は将来の候補（WiX Toolset、MS-RL） | なし | zip の `scripts\dev-install.ps1` が、DLL の登録、サーバーとモデルの配置、自動起動の登録までを行います。MSI にすると、アンインストールまで 1 つで扱えます |
+
+## 配布
+
+配布 zip（`LIMEE-<タグ>-x64.zip`、約 71 MB）には次が入ります。`.github/workflows/release.yml` が作ります。
+
+- `lime_tsf.dll`、`lime.dict`、`lime-server.exe`
+- モデル `data\models\jinen-v2-xsmall\`（GGUF と `tokenizer.json`）。`lime-server.exe` は、自分のフォルダーとその親から、この相対パスを探します。インストール先でも同じ並びにします。
+- Visual C++ ランタイム（`vcruntime140.dll`、`vcruntime140_1.dll`、`msvcp140.dll`、`vcomp140.dll`）。
+- `scripts\`、`LICENSE`、`licenses\`。
+
+`lime-server.exe` は、これらを読み込みます。Windows 11 に標準では入っていないので、同梱が要ります。
+
+- 動的にリンクする DLL は、Windows 自体の DLL（`kernel32`、`ws2_32` など）と、Universal CRT（`api-ms-win-crt-*`、Windows 10 以降の OS の一部）、そして上の 4 つです。
+- 静的 CRT（`+crt-static`）では解決しません。llama.cpp の OpenMP（`vcomp140.dll`）は静的にできず、無効にするには `karukan-engine` が依存する `llama-cpp-2` の既定の機能を変える必要があります。
+- そこで、ビルドした Visual Studio の再頒布用の DLL を、exe の隣に置きます（`scripts\copy-vc-runtime.ps1`）。ビルドと同じ Visual Studio のものを使います。古い `msvcp140.dll` は落ちることがあるからです。exe のフォルダーは DLL の検索順の最初なので、システムに無くても読み込まれます。
+
+### 常駐したときの負担
+
+2026-12-14 に、インストール先と同じ並び（exe、ランタイム DLL、`data\models\...`）の一時フォルダーで、`--pipe-name` に専用の名前を付けて起動して測りました。開発機は上と同じです。
+
+| 項目 | 実測 |
+| --- | --- |
+| 起動から最初のニューラルの答えまで（プロセスの起動を含む） | 0.24〜0.36 秒（3 回）。最初の 1 回だけ 25 秒でした |
+| 使用中のメモリ（ワーキングセット） | 67〜84 MB（4 回） |
+| プライベートバイト | 76〜79 MB |
+| 何もしないときの CPU（30 秒間） | 0〜47 ms（3 回。0〜0.2%） |
+| スレッド数 | 24（最初の 1 回だけ 60） |
+| ネットワーク | TCP も UDP も 0 |
+
+最初の 1 回の 25 秒は、原因を確かめられていません。そのあと、別の場所へのコピー、1 バイト足して別のファイルにした exe では、再現しませんでした。ウイルス対策ソフトの初回検査か、ビルド直後のディスクの状態を疑っていますが、推測です。
 
 ## 実測（karukan-engine を Windows でビルドして計測）
 

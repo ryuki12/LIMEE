@@ -107,7 +107,9 @@ function Remove-ServerAutostart {
 
 # Started from a non-elevated process on purpose: a server running elevated creates a pipe that
 # ordinary applications cannot open.
-function Start-InstalledServer([string] $InstallDir) {
+function Start-InstalledServer([string] $InstallDir, [string[]] $Arguments = @()) {
     $exe = Join-Path $InstallDir $ServerExeName
-    Start-Process -FilePath $exe -WorkingDirectory $InstallDir | Out-Null
+    $start = @{ FilePath = $exe; WorkingDirectory = $InstallDir }
+    if ($Arguments.Count -gt 0) { $start.ArgumentList = $Arguments }
+    Start-Process @start | Out-Null
 }
