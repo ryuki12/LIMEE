@@ -2,12 +2,16 @@
 //!
 //! 文を 1 文字ずつ打つ。打つたびに辞書の結果が出て、ニューラルの答えが届くと差し替わる。
 //! 届き方と、打鍵のあとの変換の規則（`Shown::continued` を使うか、毎回辞書か）を変えて、
-//! すでに見せた部分が行き来する回数を数える。答えは、各接頭辞を先にニューラルに通して
-//! 持っておく。規則を変えても同じ答えで比べられる。
+//! すでに見せた部分が行き来する回数と、Enter で確定する文を数える。答えは、各接頭辞を
+//! 先にニューラルに通して持っておく。規則を変えても同じ答えで比べられる。
+
+use std::time::{Duration, Instant};
 
 use lime_core::converter::Shown;
 use lime_core::{Converter, Dictionary};
 
+use crate::carry::{Carry, carry_by_count};
+use crate::reversals::{Reversals, cells};
 use crate::score::edit_distance;
 
 /// 1 件の文を打つ過程。`answers[k - 1]` は、先頭 k 文字のかなへのニューラルの答え。
@@ -34,10 +38,10 @@ pub enum Rule {
     DictionaryOnly,
     /// 打つたびに辞書で全体を変換し、答えが届いたら差し替える。
     NoCarry,
-    /// 答えで決まった文節を残し、後ろの `last` 文節だけを辞書で変換し直す。
-    Carry { last: usize },
+    /// 答えで決まった文節を残し、後ろを辞書で変換する。
+    Carry(Carry),
     /// `Carry` と同じだが、消したときは辞書で全体を変換する。
-    CarryUnlessDeleted { last: usize },
+    CarryUnlessDeleted(Carry),
 }
 
 /// 答えが、打鍵に対してどう届くか。
@@ -45,90 +49,22 @@ pub enum Rule {
 pub enum Arrival {
     /// 次の打鍵の前に届く。
     InTime,
-    /// 次の打鍵のあとに届く。そのとき読みはもう違うので、`Session::refine` は捨てる。
-    /// 最後の打鍵の答えだけは、次の打鍵がないので届く。
+    /// 次の打鍵のあとに届く。そのとき読みは 1 文字長い。`Session::refine` は、読みの先頭に
+    /// あたる答えとして使う（`Carry::Boundary` だけ。数で持ち越す規則は古い答えを捨てる）。
+    /// 最後の打鍵の答えは、次の打鍵がないので間に合う。
     OneKeyLate,
-    /// 奇数文字目の答えは間に合い、偶数文字目の答えは遅れる。
+    /// 奇数文字目の答えは間に合い、偶数文字目の答えは 1 打鍵遅れる。
     Alternate,
 }
 
 impl Arrival {
-    fn applies(self, chars: usize, total: usize) -> bool {
+    fn in_time(self, chars: usize, total: usize) -> bool {
         chars == total
             || match self {
                 Arrival::InTime => true,
                 Arrival::OneKeyLate => false,
                 Arrival::Alternate => chars % 2 == 1,
             }
-    }
-}
-
-/// 表示中の 1 語。読みの何文字目から何文字、何と表示しているか。
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Cell {
-    start: usize,
-    len: usize,
-    text: String,
-}
-
-fn cells(shown: &Shown) -> Vec<Cell> {
-    let mut at = 0;
-    let mut cells = Vec::new();
-    for word in shown.segments().iter().flat_map(|s| &s.words) {
-        let len = word.reading.chars().count();
-        cells.push(Cell {
-            start: at,
-            len,
-            text: word.surface.clone(),
-        });
-        at += len;
-    }
-    cells
-}
-
-/// 読みの文字ごとに、それを覆う語。
-fn cell_per_char(cells: &[Cell]) -> Vec<&Cell> {
-    cells
-        .iter()
-        .flat_map(|cell| std::iter::repeat_n(cell, cell.len))
-        .collect()
-}
-
-/// 読みの 1 文字について、表示が変わった履歴の末尾 2 つ。
-#[derive(Default)]
-struct History {
-    now: Option<Cell>,
-    before: Option<Cell>,
-}
-
-/// 見せた字が行き来した数。ある語が、ほかの語に変わり、また元の語に戻ったら 1 回。
-/// 語の先頭の文字でだけ数えるので、長い語が 1 回で何回にもならない。
-#[derive(Default)]
-struct Reversals {
-    per_char: Vec<History>,
-    count: usize,
-}
-
-impl Reversals {
-    fn see(&mut self, frame: &[Cell], counted: bool) {
-        let covering = cell_per_char(frame);
-        self.per_char.truncate(covering.len());
-        for (at, cell) in covering.into_iter().enumerate() {
-            let Some(history) = self.per_char.get_mut(at) else {
-                self.per_char.push(History {
-                    now: Some(cell.clone()),
-                    before: None,
-                });
-                continue;
-            };
-            if history.now.as_ref() == Some(cell) {
-                continue;
-            }
-            if counted && cell.start == at && history.before.as_ref() == Some(cell) {
-                self.count += 1;
-            }
-            history.before = history.now.replace(cell.clone());
-        }
     }
 }
 
@@ -148,6 +84,10 @@ pub struct Outcome {
 struct Display<'a> {
     converter: &'a Converter<'a>,
     shown: Shown,
+    /// 今の読み。
+    kana: String,
+    /// 数で持ち越す規則のために、答えで決まった先頭の文節の数。
+    settled: usize,
     reversals: Reversals,
     text: String,
     outcome: Outcome,
@@ -160,6 +100,8 @@ impl<'a> Display<'a> {
         Display {
             converter,
             shown: Shown::plain(Vec::new()),
+            kana: String::new(),
+            settled: 0,
             reversals: Reversals::default(),
             text: String::new(),
             outcome: Outcome::default(),
@@ -177,16 +119,27 @@ impl<'a> Display<'a> {
         self.shown = shown;
     }
 
+    fn carried(&mut self, carry: Carry, kana: &str) -> Shown {
+        match carry {
+            Carry::Boundary => self.shown.continued(self.converter, kana),
+            Carry::AllButLast(last) => {
+                let (shown, settled) =
+                    carry_by_count(self.converter, &self.shown, self.settled, kana, last);
+                self.settled = settled;
+                shown
+            }
+        }
+    }
+
     fn key(&mut self, rule: Rule, kana: &str) {
-        let continued = |last| self.shown.continued(self.converter, kana, last);
+        let deleting = kana.len() < self.shown.reading().len();
         let shown = match rule {
             Rule::DictionaryOnly | Rule::NoCarry => Shown::dictionary(self.converter, kana),
-            Rule::Carry { last } => continued(last),
-            Rule::CarryUnlessDeleted { last } if kana.len() >= self.shown.reading().len() => {
-                continued(last)
-            }
-            Rule::CarryUnlessDeleted { .. } => Shown::dictionary(self.converter, kana),
+            Rule::Carry(carry) => self.carried(carry, kana),
+            Rule::CarryUnlessDeleted(carry) if !deleting => self.carried(carry, kana),
+            Rule::CarryUnlessDeleted(_) => Shown::dictionary(self.converter, kana),
         };
+        self.kana = kana.to_owned();
         if self.counting && !self.text.is_empty() {
             let before = self.text.chars().collect::<Vec<_>>();
             let after = shown.text().chars().collect::<Vec<_>>();
@@ -195,8 +148,21 @@ impl<'a> Display<'a> {
         self.show(shown);
     }
 
-    fn answer(&mut self, kana: &str, surface: &str) {
-        let Some(shown) = self.shown.answered(self.converter, kana, surface) else {
+    /// `kana` の答え `surface` が届いた。`kana` は、今の読みか、その先頭。
+    fn answer(&mut self, rule: Rule, kana: &str, surface: &str) {
+        let boundary = matches!(
+            rule,
+            Rule::Carry(Carry::Boundary) | Rule::CarryUnlessDeleted(Carry::Boundary)
+        );
+        let refined = if boundary {
+            self.shown
+                .refined(self.converter, &self.kana, kana, surface)
+        } else if kana == self.kana {
+            self.shown.answered(self.converter, kana, surface)
+        } else {
+            None
+        };
+        let Some(shown) = refined else {
             return;
         };
         if self.counting {
@@ -207,6 +173,7 @@ impl<'a> Display<'a> {
             self.outcome.answer_jump += jump;
             self.outcome.answers_unnoticed += usize::from(jump == 0);
         }
+        self.settled = shown.segments().len();
         self.show(shown);
     }
 
@@ -216,13 +183,26 @@ impl<'a> Display<'a> {
     }
 }
 
-fn type_all(display: &mut Display, typing: &Typing, rule: Rule, arrival: Arrival) {
+/// 打つ。`missing` 個の末尾の打鍵の答えは、Enter までに届かない。
+fn type_all(display: &mut Display, typing: &Typing, rule: Rule, arrival: Arrival, missing: usize) {
     let total = typing.kana.len();
+    let mut late: Option<(String, &str)> = None;
     for chars in 1..=total {
         let kana = typing.prefix(chars);
         display.key(rule, &kana);
-        if rule != Rule::DictionaryOnly && arrival.applies(chars, total) {
-            display.answer(&kana, typing.answer(chars));
+        if rule == Rule::DictionaryOnly {
+            continue;
+        }
+        if let Some((earlier, surface)) = late.take() {
+            display.answer(rule, &earlier, surface);
+        }
+        if chars + missing > total {
+            continue;
+        }
+        if arrival.in_time(chars, total) {
+            display.answer(rule, &kana, typing.answer(chars));
+        } else {
+            late = Some((kana, typing.answer(chars)));
         }
     }
 }
@@ -236,7 +216,7 @@ pub fn type_sentence(
 ) -> (Outcome, String) {
     let converter = Converter::new(dict);
     let mut display = Display::new(&converter);
-    type_all(&mut display, typing, rule, arrival);
+    type_all(&mut display, typing, rule, arrival, 0);
     display.finish()
 }
 
@@ -282,91 +262,62 @@ pub fn delete_from_end(
     let converter = Converter::new(dict);
     let mut display = Display::new(&converter);
     display.counting = false;
-    type_all(&mut display, typing, rule, Arrival::InTime);
+    type_all(&mut display, typing, rule, Arrival::InTime, 0);
     display.counting = true;
     let total = typing.kana.len();
     for chars in (1..total).rev().take(deletions) {
         let kana = typing.prefix(chars);
         display.key(rule, &kana);
         if rule != Rule::DictionaryOnly {
-            display.answer(&kana, typing.answer(chars));
+            display.answer(rule, &kana, typing.answer(chars));
         }
     }
     display.finish()
+}
+
+/// 文を打ち終えて Enter を押したときに確定する文。末尾の `missing` 打鍵の答えは、まだ
+/// 届いていない。それ以前の答えは、それぞれ次の打鍵の前に届いている。
+pub fn enter_text(dict: &Dictionary, typing: &Typing, rule: Rule, missing: usize) -> String {
+    let converter = Converter::new(dict);
+    let mut display = Display::new(&converter);
+    type_all(&mut display, typing, rule, Arrival::InTime, missing);
+    display.finish().1
+}
+
+/// 文を打つ間の、打鍵ごとの `Shown::continued` の時間と、同じ読みを辞書だけで変換する時間。
+/// 答えは毎回、次の打鍵の前に届くものとする。
+pub fn key_times(dict: &Dictionary, typing: &Typing) -> (Vec<Duration>, Vec<Duration>) {
+    let converter = Converter::new(dict);
+    let (mut continued, mut plain) = (Vec::new(), Vec::new());
+    let mut shown = Shown::plain(Vec::new());
+    for chars in 1..=typing.kana.len() {
+        let kana = typing.prefix(chars);
+        let started = Instant::now();
+        let next = shown.continued(&converter, &kana);
+        continued.push(started.elapsed());
+        let started = Instant::now();
+        Shown::dictionary(&converter, &kana);
+        plain.push(started.elapsed());
+        shown = next
+            .refined(&converter, &kana, &kana, typing.answer(chars))
+            .unwrap_or(next);
+    }
+    (continued, plain)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn cell(start: usize, len: usize, text: &str) -> Cell {
-        Cell {
-            start,
-            len,
-            text: text.into(),
-        }
-    }
-
-    fn count(frames: &[Vec<Cell>]) -> usize {
-        let mut reversals = Reversals::default();
-        frames.iter().for_each(|f| reversals.see(f, true));
-        reversals.count
-    }
-
-    #[test]
-    fn a_word_that_changes_and_changes_back_is_one_reversal() {
-        let (a, b) = (cell(0, 2, "今日"), cell(0, 2, "京"));
-        assert_eq!(
-            count(&[vec![a.clone()], vec![b.clone()], vec![a.clone()]]),
-            1
-        );
-        assert_eq!(
-            count(&[vec![a.clone()], vec![b], vec![a.clone(), cell(2, 1, "は")]]),
-            1
-        );
-    }
-
-    #[test]
-    fn a_change_that_is_not_undone_is_not_a_reversal() {
-        let words = |text: &str| vec![cell(0, 2, text)];
-        assert_eq!(count(&[words("今日"), words("京"), words("教")]), 0);
-        assert_eq!(
-            count(&[words("今日"), words("京"), words("教"), words("今日")]),
-            0
-        );
-    }
-
-    #[test]
-    fn a_long_word_counts_once() {
-        let long = |text: &str| vec![cell(0, 4, text)];
-        assert_eq!(count(&[long("電気"), long("伝記"), long("電気")]), 1);
-    }
-
-    #[test]
-    fn text_that_is_typed_for_the_first_time_is_not_a_reversal() {
-        let frames = [
-            vec![cell(0, 1, "あ")],
-            vec![cell(0, 1, "あ"), cell(1, 1, "い")],
-        ];
-        assert_eq!(count(&frames), 0);
-    }
-
-    #[test]
-    fn deleted_text_forgets_its_history() {
-        let two = |b: &str| vec![cell(0, 1, "あ"), cell(1, 1, b)];
-        let frames = [two("い"), two("う"), vec![cell(0, 1, "あ")], two("い")];
-        assert_eq!(count(&frames), 0);
-    }
-
     #[test]
     fn the_last_answer_always_arrives() {
         for arrival in [Arrival::InTime, Arrival::OneKeyLate, Arrival::Alternate] {
-            assert!(arrival.applies(4, 4), "{arrival:?}");
+            assert!(arrival.in_time(4, 4), "{arrival:?}");
         }
-        assert!(Arrival::InTime.applies(1, 4));
-        assert!(!Arrival::OneKeyLate.applies(1, 4));
-        assert!(Arrival::Alternate.applies(1, 4));
-        assert!(!Arrival::Alternate.applies(2, 4));
+        assert!(Arrival::InTime.in_time(1, 4));
+        assert!(!Arrival::OneKeyLate.in_time(1, 4));
+        assert!(Arrival::Alternate.in_time(1, 4));
+        assert!(!Arrival::Alternate.in_time(2, 4));
     }
 
     fn typing(kana: &str, answers: &[&str]) -> Typing {
@@ -382,14 +333,24 @@ mod tests {
         let dict = Dictionary::empty();
         for rule in [
             Rule::NoCarry,
-            Rule::Carry { last: 1 },
-            Rule::Carry { last: 0 },
+            Rule::Carry(Carry::AllButLast(1)),
+            Rule::Carry(Carry::AllButLast(0)),
+            Rule::Carry(Carry::Boundary),
         ] {
             let (_, text) = type_sentence(&dict, &typing, rule, Arrival::InTime);
             assert_eq!(text, "アイ", "{rule:?}");
             let (_, text) = type_sentence(&dict, &typing, rule, Arrival::OneKeyLate);
             assert_eq!(text, "アイ", "{rule:?}");
         }
+    }
+
+    #[test]
+    fn enter_commits_the_dictionarys_text_when_the_last_answers_are_missing() {
+        let typing = typing("あい", &["ア", "アイ"]);
+        let dict = Dictionary::empty();
+        assert_eq!(enter_text(&dict, &typing, Rule::NoCarry, 0), "アイ");
+        assert_eq!(enter_text(&dict, &typing, Rule::NoCarry, 1), "あい");
+        assert_eq!(enter_text(&dict, &typing, Rule::DictionaryOnly, 0), "あい");
     }
 
     #[test]

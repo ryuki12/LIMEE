@@ -1,14 +1,20 @@
 //! `--live`: ちらつきを測る表を出す（測り方は `live.rs`）。
 
+use std::time::Duration;
+
 use lime_core::converter::Shown;
 use lime_core::{Converter, Dictionary};
 
+use crate::carry::Carry;
+use crate::data::Item;
 use crate::live::{
-    Arrival, Outcome, Rule, Typing, answers_only, delete_from_end, type_sentence,
-    unreadable_prefixes,
+    Arrival, Outcome, Rule, Typing, answers_only, delete_from_end, enter_text, key_times,
+    type_sentence, unreadable_prefixes,
 };
 use crate::neural::Engine;
 
+/// Enter を押したとき、末尾の何打鍵分の答えが届いていないか。
+const MISSING_ANSWERS: [usize; 6] = [0, 1, 2, 3, 5, 8];
 /// 打ち終えたあとに消す文字数。
 const DELETIONS: usize = 3;
 const MIN_CHARS_TO_DELETE_FROM: usize = DELETIONS + 1;
@@ -26,27 +32,49 @@ const ARRIVALS: [(Arrival, &str); 3] = [
         "(iii) odd answers in time, even answers one key late",
     ),
 ];
-const TYPING_RULES: [(Rule, &str); 6] = [
-    (Rule::DictionaryOnly, "dictionary only (no answers; today)"),
+const DICTIONARY_ONLY: (Rule, &str) = (Rule::DictionaryOnly, "dictionary only (no answers; today)");
+const TYPING_RULES: [(Rule, &str); 7] = [
+    DICTIONARY_ONLY,
     (Rule::NoCarry, "no carry-over"),
     (
-        Rule::Carry { last: 0 },
-        "carry over every settled bunsetsu (chosen)",
+        Rule::Carry(Carry::AllButLast(0)),
+        "carry over every settled bunsetsu",
     ),
     (
-        Rule::Carry { last: 1 },
+        Rule::Carry(Carry::AllButLast(1)),
         "carry over all but the last bunsetsu",
     ),
-    (Rule::Carry { last: 2 }, "carry over all but the last 2"),
-    (Rule::Carry { last: 3 }, "carry over all but the last 3"),
+    (
+        Rule::Carry(Carry::AllButLast(2)),
+        "carry over all but the last 2",
+    ),
+    (
+        Rule::Carry(Carry::AllButLast(3)),
+        "carry over all but the last 3",
+    ),
+    (
+        Rule::Carry(Carry::Boundary),
+        "carry over up to a dictionary word boundary (chosen)",
+    ),
 ];
-const DELETING_RULES: [(Rule, &str); 3] = [
+const DELETING_RULES: [(Rule, &str); 5] = [
     (Rule::NoCarry, "no carry-over"),
     (
-        Rule::CarryUnlessDeleted { last: 1 },
-        "carry over typing only; deleting converts afresh",
+        Rule::CarryUnlessDeleted(Carry::AllButLast(0)),
+        "carry over every settled bunsetsu when typing; deleting converts afresh",
     ),
-    (Rule::Carry { last: 1 }, "carry over typing and deleting"),
+    (
+        Rule::Carry(Carry::AllButLast(0)),
+        "carry over every settled bunsetsu, typing and deleting",
+    ),
+    (
+        Rule::Carry(Carry::AllButLast(1)),
+        "carry over all but the last bunsetsu, typing and deleting",
+    ),
+    (
+        Rule::Carry(Carry::Boundary),
+        "carry over up to a dictionary word boundary, typing and deleting (chosen)",
+    ),
 ];
 
 /// 先頭 k 文字のかなごとの、ニューラルの答え。
@@ -163,6 +191,74 @@ fn print_typing_tables(dict: &Dictionary, typings: &[Typing], references: &[Opti
     }
 }
 
+/// 打ち終えて Enter を押したとき、確定した文が正解のどれかと一致した数。
+fn print_enter_table(dict: &Dictionary, typings: &[Typing], items: &[Item]) {
+    println!(
+        "Exact matches when the last k answers had not arrived at Enter ({} sentences; the answers before them arrived in time)",
+        items.len()
+    );
+    let heads: Vec<String> = MISSING_ANSWERS.iter().map(|k| format!("k={k}")).collect();
+    println!(
+        "| rule | {} | reversals (answers in time) |",
+        heads.join(" | ")
+    );
+    println!("| --- |{} ---: |", " ---: |".repeat(MISSING_ANSWERS.len()));
+    for (rule, label) in TYPING_RULES {
+        let counts: Vec<String> = MISSING_ANSWERS
+            .iter()
+            .map(|&missing| {
+                let exact = typings.iter().zip(items).filter(|(typing, item)| {
+                    let text = enter_text(dict, typing, rule, missing);
+                    item.answers.contains(&text)
+                });
+                exact.count().to_string()
+            })
+            .collect();
+        let reversals: usize = typings
+            .iter()
+            .map(|t| type_sentence(dict, t, rule, Arrival::InTime).0.reversals)
+            .sum();
+        println!("| {label} | {} | {reversals} |", counts.join(" | "));
+    }
+    println!();
+}
+
+fn percentile(sorted: &[Duration], percent: usize) -> f64 {
+    let at = (sorted.len() * percent / 100).min(sorted.len().saturating_sub(1));
+    sorted.get(at).map_or(0.0, |d| d.as_secs_f64() * 1000.0)
+}
+
+/// 打鍵ごとの変換の時間。1 回目は辞書のページが読み込まれる分が混ざるので、2 回目で測る。
+fn print_key_times(dict: &Dictionary, typings: &[Typing]) {
+    let measure = || {
+        let (mut continued, mut plain) = (Vec::new(), Vec::new());
+        for typing in typings {
+            let (c, p) = key_times(dict, typing);
+            continued.extend(c);
+            plain.extend(p);
+        }
+        continued.sort();
+        plain.sort();
+        (continued, plain)
+    };
+    measure();
+    let (continued, plain) = measure();
+    println!("Time per key over the {} prefixes (ms)", continued.len());
+    println!("| conversion | p50 | p99 | max |\n| --- | ---: | ---: | ---: |");
+    for (label, times) in [
+        ("Shown::continued (chosen)", &continued),
+        ("dictionary alone", &plain),
+    ] {
+        println!(
+            "| {label} | {:.3} | {:.3} | {:.3} |",
+            percentile(times, 50),
+            percentile(times, 99),
+            percentile(times, 100)
+        );
+    }
+    println!();
+}
+
 fn print_deleting_table(dict: &Dictionary, typings: &[Typing]) {
     let long: Vec<Typing> = typings
         .iter()
@@ -185,7 +281,7 @@ fn print_deleting_table(dict: &Dictionary, typings: &[Typing]) {
     println!();
 }
 
-pub fn print(dict: &Dictionary, typings: &[Typing]) {
+pub fn print(dict: &Dictionary, typings: &[Typing], items: &[Item]) {
     let references: Vec<Option<String>> = typings.iter().map(|t| reference_text(dict, t)).collect();
     let rejected = references.iter().filter(|r| r.is_none()).count();
     println!(
@@ -201,4 +297,6 @@ pub fn print(dict: &Dictionary, typings: &[Typing]) {
     );
     print_typing_tables(dict, typings, &references);
     print_deleting_table(dict, typings);
+    print_enter_table(dict, typings, items);
+    print_key_times(dict, typings);
 }

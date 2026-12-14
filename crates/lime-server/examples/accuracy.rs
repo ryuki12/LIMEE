@@ -18,6 +18,8 @@
 //! `--live` は、正解率の代わりに、文を 1 文字ずつ打ったときの表示の行き来（ちらつき）を測る
 //! （`accuracy/live.rs`）。各接頭辞の答えを先に集めるので、全 200 件で 1〜2 分かかる。
 
+#[path = "accuracy/carry.rs"]
+mod carry;
 #[path = "accuracy/data.rs"]
 mod data;
 #[path = "accuracy/faithful.rs"]
@@ -32,6 +34,8 @@ mod neural;
 mod read_back;
 #[path = "accuracy/report.rs"]
 mod report;
+#[path = "accuracy/reversals.rs"]
+mod reversals;
 #[path = "accuracy/score.rs"]
 mod score;
 
@@ -159,7 +163,7 @@ fn run_live(items: &[Item], dict: &Dictionary, engine: &Engine) {
         .iter()
         .map(|item| live_report::typing_of(engine, &item.kana))
         .collect();
-    live_report::print(dict, &typings);
+    live_report::print(dict, &typings, items);
 }
 
 fn run(args: &Args) -> Result<(), String> {
