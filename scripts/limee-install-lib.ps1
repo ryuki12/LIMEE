@@ -91,6 +91,12 @@ function Stop-InstalledServer([string] $InstallDir) {
     if ($servers.Count -gt 0) { Write-Host "Stopped $($servers.Count) running lime-server." }
 }
 
+# Start-Process joins -ArgumentList items with spaces and quotes nothing, so a script path under
+# a folder like "C:\Users\Taro Yamada\Downloads" would be split in two.
+function Get-RelaunchArguments([string] $ScriptPath, [string[]] $ScriptArguments = @()) {
+    @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $ScriptPath + '"')) + $ScriptArguments
+}
+
 function Get-RunCommand([string] $InstallDir) {
     '"' + (Join-Path $InstallDir $ServerExeName) + '"'
 }

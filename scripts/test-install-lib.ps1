@@ -69,6 +69,18 @@ try {
     Stop-InstalledServer $install
     Assert-That $true 'stopping when none is running does not fail'
 
+    # A real child, started the way the scripts relaunch themselves, from a folder with a space and Japanese.
+    $spaced = Join-Path $root (-join ([char[]](0x5C71, 0x7530, 0x20, 0x592A, 0x90CE, 0x20, 0x74, 0x65, 0x73, 0x74)))
+    New-Item -ItemType Directory -Force -Path $spaced | Out-Null
+    $child = Join-Path $spaced 'child.ps1'
+    $marker = Join-Path $root 'child-ran.txt'
+    Set-Content -Path $child -Value 'param([string]$Out, [switch]$Flag); Set-Content -Path $Out -Value "ran flag=$Flag"'
+    $shell = (Get-Process -Id $PID).Path
+    $childArgs = Get-RelaunchArguments $child @('-Out', ('"' + $marker + '"'), '-Flag')
+    $proc = Start-Process $shell -ArgumentList $childArgs -Wait -PassThru -WindowStyle Hidden
+    Assert-That ($proc.ExitCode -eq 0 -and (Test-Path $marker)) 'a script under a folder with a space and Japanese relaunches'
+    Assert-That ((Get-Content $marker) -eq 'ran flag=True') 'its switch arrives'
+
     Assert-That ((Get-RunCommand $install) -eq ('"' + $install + '\lime-server.exe"')) 'the Run value is a quoted path'
 } finally {
     Get-Process -Name $ServerProcessName -ErrorAction SilentlyContinue |

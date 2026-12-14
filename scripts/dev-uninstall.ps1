@@ -12,8 +12,9 @@ $InstallDir = Join-Path $env:ProgramFiles 'LIMEE'
 $Dll = Join-Path $InstallDir 'lime_tsf.dll'
 
 if (-not (Test-IsAdministrator)) {
-    $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath)
-    if ($RemoveFiles) { $argList += '-RemoveFiles' }
+    $extra = @()
+    if ($RemoveFiles) { $extra = @('-RemoveFiles') }
+    $argList = Get-RelaunchArguments $PSCommandPath $extra
     $proc = Start-Process (Get-Process -Id $PID).Path -Verb RunAs -Wait -PassThru -ArgumentList $argList
     exit $proc.ExitCode
 }

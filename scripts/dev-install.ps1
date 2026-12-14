@@ -60,13 +60,16 @@ function Write-StaleDllHolders($Processes) {
 }
 
 if (-not (Test-IsAdministrator)) {
-    $proc = Start-Process (Get-Process -Id $PID).Path -Verb RunAs -Wait -PassThru -ArgumentList @(
-        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '-Relaunched')
+    $proc = Start-Process (Get-Process -Id $PID).Path -Verb RunAs -Wait -PassThru -ArgumentList (
+        Get-RelaunchArguments $PSCommandPath @('-Relaunched'))
     if ($proc.ExitCode -eq 0 -and (Test-Path (Join-Path $InstallDir $ServerExeName))) {
         # This process is not elevated; the one that did the install was.
-        Start-InstalledServer $InstallDir
-        Write-Host 'lime-server started. It starts by itself at every sign-in.'
-        Read-Host 'Press Enter to close'
+        try {
+            Start-InstalledServer $InstallDir
+            Write-Host 'lime-server started. It starts by itself at every sign-in.'
+        } catch {
+            Write-Warning "Installed, but lime-server could not be started now: $_ It will start at the next sign-in."
+        }
     }
     exit $proc.ExitCode
 }
