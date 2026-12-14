@@ -1790,8 +1790,10 @@ version = "0.1.0"
 dependencies = [
  "karukan-engine",
  "lime-client",
+ "lime-core",
  "lime-protocol",
  "num_cpus",
+ "serde_json",
  "thiserror",
  "tokenizers",
  "tokio",

@@ -158,6 +158,8 @@ cargo run -p lime-demo -- 辞書のパス    # 辞書ファイルを指定しま
 
 速さは `cargo run --release -p lime-core --example live_bench` で測れます。
 
+正解率は `cargo xtask bench-data` でベンチマークの問題を取得してから、`cargo run --release -p lime-server --example accuracy` で測れます（辞書とニューラルを並べて表示します。ニューラルには `cargo xtask model` のモデルが要ります）。
+
 ブランチと PR のルールは [CONTRIBUTING.md](CONTRIBUTING.md) にあります。
 
 ## 仕組み
