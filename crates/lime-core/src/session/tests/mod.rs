@@ -5,6 +5,7 @@ mod english;
 mod idle;
 mod learning;
 mod live;
+mod refine;
 mod selecting;
 mod symbols;
 

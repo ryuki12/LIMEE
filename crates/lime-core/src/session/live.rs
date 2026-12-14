@@ -1,7 +1,7 @@
 //! Live conversion: the whole input is re-converted after every keystroke.
 
 use crate::converter::Segment;
-use crate::learning::raw_input_key;
+use crate::learning::{bunsetsu_key, raw_input_key};
 use crate::romaji::RomajiConverter;
 
 use super::kana;
@@ -17,6 +17,15 @@ enum Rendering {
     Forced(FunctionKey),
 }
 
+/// Where the shown conversion comes from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Basis {
+    /// The dictionary alone.
+    Dictionary,
+    /// The neural engine's answer for exactly the kana typed so far, read back as words.
+    Answer,
+}
+
 #[derive(Clone)]
 pub(super) struct Live {
     romaji: RomajiConverter,
@@ -25,7 +34,12 @@ pub(super) struct Live {
     converted: Vec<Segment>,
     /// The whole input is a typed text the user chose before, shown as one segment.
     learned_typed: bool,
+    basis: Basis,
     rendering: Rendering,
+}
+
+fn joined(segments: &[Segment]) -> String {
+    segments.iter().map(|s| s.surface.as_str()).collect()
 }
 
 /// A capital starts an alphabet run, as Shift+letter does in other IMEs.
@@ -56,6 +70,7 @@ impl Live {
             typed: Typed::default(),
             converted: Vec::new(),
             learned_typed: false,
+            basis: Basis::Dictionary,
             rendering: Rendering::Converted,
         };
         let live = empty.typed(c, ctx);
@@ -139,6 +154,7 @@ impl Live {
     fn reconvert(mut self, ctx: &Ctx) -> Live {
         let learned = self.learned_text(ctx);
         self.learned_typed = learned.is_some();
+        self.basis = Basis::Dictionary;
         self.converted = match learned {
             Some(surface) => vec![Segment::literal(
                 self.romaji.kana().to_string(),
@@ -205,6 +221,42 @@ impl Live {
     pub(super) fn with_conversion(mut self) -> Live {
         self.rendering = Rendering::Converted;
         self
+    }
+
+    /// The kana to ask the neural engine about: what the live text is made of, when it is
+    /// the dictionary's and is one run of kana (digits and symbols typed in it are part of
+    /// the reading). Nothing when the input is already settled by what the user chose, when
+    /// it holds a typed alphabet run, or when something else than the conversion is shown.
+    pub(super) fn refine_request(&self, ctx: &Ctx) -> Option<String> {
+        let kana = self.romaji.kana();
+        let askable = self.rendering == Rendering::Converted
+            && self.basis == Basis::Dictionary
+            && !self.typed.has_alphabet()
+            && !kana.is_empty()
+            && !self.decided_by_learning(kana, ctx);
+        askable.then(|| kana.to_string())
+    }
+
+    /// Whatever the user taught for this whole input is shown whatever the engine says.
+    fn decided_by_learning(&self, kana: &str, ctx: &Ctx) -> bool {
+        self.learned_typed
+            || ctx.learning.lookup(kana).is_some()
+            || ctx.learning.lookup(&bunsetsu_key(kana)).is_some()
+    }
+
+    /// Shows `surface` as the conversion of `kana`, if the live text is exactly that
+    /// reading and the dictionary can spell `surface` from it. Whether the view changed.
+    pub(super) fn refine(&mut self, kana: &str, surface: &str, ctx: &Ctx) -> bool {
+        if self.refine_request(ctx).as_deref() != Some(kana) {
+            return false;
+        }
+        let Some(segments) = ctx.converter().convert_to(kana, surface) else {
+            return false;
+        };
+        let changed = joined(&segments) != joined(&self.converted);
+        self.converted = segments;
+        self.basis = Basis::Answer;
+        changed
     }
 
     pub(super) fn converted(&self) -> &[Segment] {

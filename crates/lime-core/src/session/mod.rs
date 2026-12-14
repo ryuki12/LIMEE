@@ -225,6 +225,13 @@ impl Session {
         }
     }
 
+    fn ctx(&self) -> Ctx<'_> {
+        Ctx {
+            dict: &self.dict,
+            learning: &*self.learning,
+        }
+    }
+
     pub fn handle(&mut self, key: Key) -> Reaction {
         let state = std::mem::replace(&mut self.state, State::Idle);
         let ctx = Ctx {
@@ -247,6 +254,48 @@ impl Session {
             mode: self.mode,
             preedit,
             candidates,
+        }
+    }
+
+    /// What to ask the neural engine after a key: the kana of the live text, so that its
+    /// answer can be shown in place of the dictionary's conversion. `None` when there is
+    /// nothing to ask: no composition, the candidate list or an F6 to F10 form on screen,
+    /// alphanumeric mode, a typed alphabet run in the input, the input already settled by
+    /// what the user chose, or an answer for this text already shown.
+    ///
+    /// Digits and symbols typed among the kana are part of the kana, so the engine sees
+    /// them as typed (`2005ねん`, `あり（`); a symbol comes back in the width the reading
+    /// has. The kana can be the same as after the previous key, when only a letter of
+    /// romaji not yet settled was typed; a caller that has asked already should not ask
+    /// again.
+    pub fn refine_request(&self) -> Option<String> {
+        match &self.state {
+            State::Live(live) if self.mode == InputMode::Japanese => {
+                live.refine_request(&self.ctx())
+            }
+            _ => None,
+        }
+    }
+
+    /// Shows the neural engine's `surface` for `kana`, which `refine_request` returned.
+    /// Returns whether what is shown changed.
+    ///
+    /// The answer is used only while the session is still in the live text of exactly this
+    /// kana: after another key, in the candidate list, with nothing typed, or in an F6 to
+    /// F10 form it changes nothing. It is read back as dictionary words
+    /// (`Converter::convert_to`), so a `surface` that does not spell `kana` changes nothing
+    /// either. What the user chose before still wins over it. Space then opens the
+    /// candidates of its bunsetsu with the shown text first, and Enter commits it.
+    pub fn refine(&mut self, kana: &str, surface: &str) -> bool {
+        let ctx = Ctx {
+            dict: &self.dict,
+            learning: &*self.learning,
+        };
+        match &mut self.state {
+            State::Live(live) if self.mode == InputMode::Japanese => {
+                live.refine(kana, surface, &ctx)
+            }
+            _ => false,
         }
     }
 
