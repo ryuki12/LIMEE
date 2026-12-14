@@ -88,8 +88,14 @@ impl Shared {
 
 impl Default for Shared {
     fn default() -> Self {
+        Self::with_session(fresh_session())
+    }
+}
+
+impl Shared {
+    pub fn with_session(session: Session) -> Self {
         Self {
-            session: RefCell::new(fresh_session()),
+            session: RefCell::new(session),
             view: RefCell::new(View::default()),
             composition: RefCell::new(None),
             atoms: Cell::new(AttrAtoms::default()),

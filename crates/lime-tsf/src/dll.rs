@@ -16,6 +16,7 @@ use crate::candidate_window::unregister_class;
 use crate::factory::ClassFactory;
 use crate::guard::{guard, guard_hresult};
 use crate::guids::CLSID_LIME;
+use crate::refine_window;
 use crate::registry;
 
 static MODULE: AtomicIsize = AtomicIsize::new(0);
@@ -73,6 +74,7 @@ pub extern "system" fn DllMain(hinst: HINSTANCE, reason: u32, reserved: *mut c_v
     // removes its window classes itself; only a real unload needs this.
     if reason == DLL_PROCESS_DETACH && reserved.is_null() {
         unregister_class();
+        refine_window::unregister_class();
     }
     TRUE
 }

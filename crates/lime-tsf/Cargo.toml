@@ -12,8 +12,10 @@ crate-type = ["cdylib", "rlib"]
 embed-resource = "3"
 
 [dependencies]
+lime-client = { path = "../lime-client" }
 lime-core = { path = "../lime-core" }
 lime-learning = { path = "../lime-learning" }
+lime-protocol = { path = "../lime-protocol" }
 windows-core = "0.101"
 windows = { version = "0.101", features = [
     "Win32_Security",
@@ -36,3 +38,6 @@ windows = { version = "0.101", features = [
     "Win32_UI_TextServices",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[dev-dependencies]
+lime-fake-server = { path = "../lime-fake-server" }

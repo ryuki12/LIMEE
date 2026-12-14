@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use lime_core::{InputMode, Key};
+use lime_core::{InputMode, Key, Session};
 use windows::Win32::Foundation::{E_FAIL, E_POINTER, LPARAM, WPARAM};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
@@ -24,6 +24,7 @@ use crate::input_field::{FieldCache, keyboard_off, read_secret};
 use crate::keys::{KeyContext, Modifiers, Route, is_eaten, quiet_route, route};
 use crate::lang_bar::InputModeIndicator;
 use crate::layout_char::typed_char;
+use crate::refinement::{Hold, Refinement};
 use crate::state::{Shared, StaOnly};
 
 struct Activation {
@@ -43,15 +44,31 @@ pub struct LimeTextService {
     shared: StaOnly<Rc<Shared>>,
     activation: StaOnly<RefCell<Option<Activation>>>,
     field: StaOnly<RefCell<FieldCache>>,
+    /// Alive between `Activate` and `Deactivate`, and only if a window could be made.
+    refinement: StaOnly<RefCell<Option<Rc<Refinement>>>>,
+    /// The conversion server's pipe; `None` is the current user's own.
+    pipe_name: Option<String>,
 }
 
 impl LimeTextService {
     pub fn new() -> Self {
+        Self::with_shared(Shared::default(), None)
+    }
+
+    /// A service over `session` that asks the server at `pipe_name`. For tests,
+    /// which must not touch the user's learning database or server.
+    pub fn with_session(session: Session, pipe_name: String) -> Self {
+        Self::with_shared(Shared::with_session(session), Some(pipe_name))
+    }
+
+    fn with_shared(shared: Shared, pipe_name: Option<String>) -> Self {
         Self {
             _guard: ObjectGuard::new(),
-            shared: StaOnly(Rc::new(Shared::default())),
+            shared: StaOnly(Rc::new(shared)),
             activation: StaOnly(RefCell::new(None)),
             field: StaOnly(RefCell::new(FieldCache::default())),
+            refinement: StaOnly(RefCell::new(None)),
+            pipe_name,
         }
     }
 }
@@ -109,7 +126,15 @@ impl LimeTextService_Impl {
         });
         self.shared.ui_elements.borrow_mut().attach(ui_manager);
         self.install_ui();
+        let pipe_name = self.pipe_name.as_deref();
+        let started = Refinement::start(Rc::clone(&self.shared), client_id, pipe_name);
+        *self.refinement.borrow_mut() = started.map(Rc::new);
         Ok(())
+    }
+
+    /// Cloned out of the cell so no borrow is held across a COM call.
+    fn refinement(&self) -> Option<Rc<Refinement>> {
+        self.refinement.borrow().clone()
     }
 
     /// Underlines and the mode indicator are polish: if either cannot be set
@@ -205,6 +230,8 @@ impl LimeTextService_Impl {
     /// Runs `key` through the session and renders the outcome. Returns whether
     /// the key was consumed.
     fn handle(&self, context: &ITfContext, key: Key) -> Result<bool> {
+        let refinement = self.refinement();
+        let _hold: Option<Hold<'_>> = refinement.as_deref().map(Refinement::hold);
         let was_composing = self.key_context().composing;
         let reaction = self.shared.session.borrow_mut().handle(key);
         let view = self.adopt_view();
@@ -216,6 +243,9 @@ impl LimeTextService_Impl {
                     view,
                 },
             )?;
+        }
+        if let Some(refinement) = &refinement {
+            refinement.after_key();
         }
         Ok(reaction.consumed)
     }
@@ -244,6 +274,9 @@ impl LimeTextService_Impl {
     }
 
     fn forget_composition(&self) {
+        if let Some(refinement) = self.refinement() {
+            refinement.forget();
+        }
         *self.shared.composition.borrow_mut() = None;
         self.shared.session.borrow_mut().reset();
         self.adopt_view();
@@ -258,6 +291,10 @@ impl ITfTextInputProcessor_Impl for LimeTextService_Impl {
 
     fn Deactivate(&self) -> Result<()> {
         self.guarded(|| {
+            // First, so that no answer is applied to what is being wound down. Dropping
+            // it ends the worker thread and destroys the window.
+            let stopped = self.refinement.borrow_mut().take();
+            drop(stopped);
             let committed = self.finalize_active(None);
             self.shared.hide_candidates();
             self.field.borrow_mut().clear();
