@@ -171,6 +171,38 @@ fn the_result_carries_the_words_and_ids_of_the_dictionary() {
     assert_eq!(segments[0].tail_surface(), "は");
 }
 
+mod spelled {
+    use super::*;
+
+    fn spelled(kana: &str, surface: &str) -> usize {
+        Converter::new(&dictionary()).spelled_chars(kana, surface)
+    }
+
+    #[test]
+    fn a_text_that_is_a_reading_is_spelled_in_full() {
+        assert_eq!(spelled("きょうはあめ", "今日は雨"), 4);
+    }
+
+    #[test]
+    fn a_text_that_is_not_is_spelled_up_to_where_it_stops() {
+        assert_eq!(spelled("きょうはあめ", "今日は晴れ"), 3);
+        assert_eq!(spelled("きょうはあめ", "明日は雨"), 0);
+        assert_eq!(spelled("きょうは", "今日は雨"), 3);
+    }
+
+    #[test]
+    fn the_position_is_counted_in_the_chars_of_the_text_not_the_folded_text() {
+        assert_eq!(spelled("はな…あめ", "花...晴れ"), 4);
+        assert_eq!(spelled("はな…あめ", "花..."), 4);
+    }
+
+    #[test]
+    fn nothing_is_spelled_from_nothing() {
+        assert_eq!(spelled("", ""), 0);
+        assert_eq!(spelled("きょう", ""), 0);
+    }
+}
+
 mod numerals {
     use super::*;
 

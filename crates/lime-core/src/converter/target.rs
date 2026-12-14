@@ -71,16 +71,32 @@ fn as_hiragana(c: char) -> char {
 /// The surface to spell, width-folded, addressed by position in chars.
 pub(super) struct Target {
     chars: Vec<char>,
+    /// For each folded char, the position of the char of the text it comes from.
+    origin: Vec<usize>,
 }
 
 impl Target {
     pub fn new(text: &str) -> Target {
-        Target {
-            chars: text
-                .chars()
-                .flat_map(|c| fold(c).as_slice().to_vec())
-                .collect(),
-        }
+        let (chars, origin) = text
+            .chars()
+            .enumerate()
+            .flat_map(|(at, c)| {
+                fold(c)
+                    .as_slice()
+                    .iter()
+                    .map(move |&f| (f, at))
+                    .collect::<Vec<_>>()
+            })
+            .unzip();
+        Target { chars, origin }
+    }
+
+    /// How many chars of the text lie within the first `folded` chars of the folded text.
+    pub fn original_len(&self, folded: usize) -> usize {
+        folded
+            .checked_sub(1)
+            .and_then(|last| self.origin.get(last))
+            .map_or(0, |at| at + 1)
     }
 
     pub fn len(&self) -> usize {

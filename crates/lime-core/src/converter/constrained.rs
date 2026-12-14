@@ -35,22 +35,44 @@ impl Converter<'_> {
         )
     }
 
+    /// How many chars of `surface`, from its start, the words of the dictionary can spell
+    /// from the start of `kana`: where `surface` stops being a reading of it. For telling
+    /// why `convert_to` refused a text; the text is spelled in full when it is `surface`'s
+    /// length.
+    pub fn spelled_chars(&self, kana: &str, surface: &str) -> usize {
+        let target = Target::new(surface);
+        let lattice = self.lattice_to(kana, &target);
+        let furthest = lattice
+            .nodes
+            .iter()
+            .map(|n| n.target_end)
+            .max()
+            .unwrap_or(0);
+        target.original_len(furthest)
+    }
+
     fn words_to(&self, kana: &str, surface: &str) -> Option<Vec<Word>> {
         let target = Target::new(surface);
-        if kana.is_empty() || target.len() == 0 {
-            return None;
-        }
+        let lattice = self.lattice_to(kana, &target);
+        let last = self.best_final_node(&lattice, kana.len(), target.len());
+        (last != NO_NODE).then(|| self.apply_learning(kana, self.path_words(&lattice, kana, last)))
+    }
+
+    /// Every edge, from the start of `kana` and of the text, that spells the text so far.
+    fn lattice_to(&self, kana: &str, target: &Target) -> Lattice {
         let mut lattice = Lattice::new(kana.len(), BOUNDARY_POS);
+        if kana.is_empty() || target.len() == 0 {
+            return lattice;
+        }
         let mut memo = Vec::new();
         let mut states = Vec::new();
         for (start, _) in kana.char_indices() {
             lattice.states_at(start, &mut states);
             for &at in &states {
-                self.expand_to(&mut lattice, &mut memo, kana, (start, at), &target);
+                self.expand_to(&mut lattice, &mut memo, kana, (start, at), target);
             }
         }
-        let last = self.best_final_node(&lattice, kana.len(), target.len());
-        (last != NO_NODE).then(|| self.apply_learning(kana, self.path_words(&lattice, kana, last)))
+        lattice
     }
 
     /// Edges that start at byte `start` of the reading and at char `at` of the text.
