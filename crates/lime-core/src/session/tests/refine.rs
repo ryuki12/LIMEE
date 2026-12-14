@@ -290,19 +290,20 @@ mod carried_over {
     }
 
     #[test]
-    fn typing_on_keeps_the_answered_words_but_the_last_bunsetsu() {
+    fn typing_on_keeps_every_bunsetsu_the_answer_settled() {
         let mut s = answered();
         type_str(&mut s, "fu");
-        assert_eq!(bunsetsu(&s), ["今日は", "飴が", "ふ"]);
+        assert_eq!(bunsetsu(&s), ["今日は", "雨が", "ふ"]);
         assert_eq!(s.refine_request().as_deref(), Some("きょうはあめがふ"));
     }
 
     #[test]
     fn the_next_answer_replaces_everything() {
         let mut s = answered();
-        type_str(&mut s, "fu");
-        assert!(s.refine("きょうはあめがふ", "今日は雨がふ"));
-        assert_eq!(bunsetsu(&s), ["今日は", "雨が", "ふ"]);
+        type_str(&mut s, "furu");
+        assert_eq!(bunsetsu(&s), ["今日は", "雨が", "古"]);
+        assert!(s.refine("きょうはあめがふる", "今日は雨が降る"));
+        assert_eq!(bunsetsu(&s), ["今日は", "雨が", "降る"]);
     }
 
     #[test]
@@ -327,7 +328,7 @@ mod carried_over {
     fn what_is_carried_is_what_the_candidates_and_enter_use() {
         let mut s = answered();
         type_str(&mut s, "fu");
-        assert_eq!(s.handle(Key::Enter).commit.as_deref(), Some("今日は飴がふ"));
+        assert_eq!(s.handle(Key::Enter).commit.as_deref(), Some("今日は雨がふ"));
         let mut s = answered();
         type_str(&mut s, "fu");
         s.handle(Key::Space);

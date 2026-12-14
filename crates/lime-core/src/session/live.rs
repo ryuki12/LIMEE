@@ -28,9 +28,11 @@ pub(super) struct Live {
     rendering: Rendering,
 }
 
-/// How many of the last bunsetsu of an answer are converted again together with the text
-/// typed after it (docs/TECH.md "ちらつき").
-const RECONVERT_LAST: usize = 1;
+/// How many of the bunsetsu an answer settled are converted again with the text typed after
+/// it. None: that rule leaves the fewest words flipping from the answer to the dictionary and
+/// back, and the dictionary still converts all the text after the answer (docs/TECH.md
+/// "ちらつき").
+const RECONVERT_LAST_BUNSETSU: usize = 0;
 
 /// A capital starts an alphabet run, as Shift+letter does in other IMEs.
 fn starts_composition(c: char) -> bool {
@@ -150,9 +152,11 @@ impl Live {
                 ctx.dict.unknown_pos(),
             )]),
             None if self.typed.has_alphabet() => Shown::plain(self.convert_runs(ctx)),
-            None => self
-                .shown
-                .continued(&ctx.converter(), self.romaji.kana(), RECONVERT_LAST),
+            None => self.shown.continued(
+                &ctx.converter(),
+                self.romaji.kana(),
+                RECONVERT_LAST_BUNSETSU,
+            ),
         };
         self
     }
