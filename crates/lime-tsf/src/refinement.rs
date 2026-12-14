@@ -30,7 +30,7 @@ struct Core {
     asked: RefCell<Option<String>>,
 }
 
-/// Dropped in the reverse order of the fields: the worker thread ends first, then
+/// Dropped in the order of the fields: the worker thread ends first, then
 /// the window goes, then the state they shared.
 pub struct Refinement {
     client: Client,
