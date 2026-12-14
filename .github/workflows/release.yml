@@ -34,9 +34,8 @@ jobs:
       - run: cargo xtask libclang
       - run: cargo xtask dict
 
-      # lime-tsf is the only artifact installed on a user's machine. lime-server (the neural
-      # converter) is not wired to the DLL yet, so it and the model are not shipped.
-      - run: cargo build --release -p lime-tsf
+      - run: cargo xtask model
+      - run: cargo build --release -p lime-tsf -p lime-server
 
       - name: Package
         run: |
@@ -44,10 +43,17 @@ jobs:
           $dir = Join-Path $env:RUNNER_TEMP $name
           New-Item -ItemType Directory -Path "$dir\scripts" | Out-Null
           Copy-Item target\release\lime_tsf.dll $dir
+          Copy-Item target\release\lime-server.exe $dir
           Copy-Item data\build\lime.dict $dir
+          # The model sits at the path lime-server searches from its own folder.
+          $model = "$dir\data\models\jinen-v2-xsmall"
+          New-Item -ItemType Directory -Path $model | Out-Null
+          Copy-Item data\models\jinen-v2-xsmall\* $model
+          # Visual C++ runtime beside the exe, for PCs without the Redistributable.
+          scripts\copy-vc-runtime.ps1 -Destination $dir
           Copy-Item LICENSE $dir
           Copy-Item licenses -Destination "$dir\licenses" -Recurse
-          Copy-Item scripts\dev-install.ps1, scripts\dev-uninstall.ps1 "$dir\scripts"
+          Copy-Item scripts\dev-install.ps1, scripts\dev-uninstall.ps1, scripts\limee-install-lib.ps1 "$dir\scripts"
           @'
           LIMEE の入れ方
 
@@ -57,7 +63,8 @@ jobs:
           1. この zip を展開します。
           2. scripts フォルダーの dev-install.ps1 を右クリックして「PowerShell で実行」を選びます。
              管理者権限の確認が出たら、許可します。
-             C:\Program Files\LIMEE に lime_tsf.dll と lime.dict をコピーして、登録します。
+             C:\Program Files\LIMEE に、lime_tsf.dll、lime.dict、変換サーバー（lime-server.exe）とモデルをコピーして、登録します。
+             変換サーバーは、サインインのたびに自動で起動します。ウィンドウは開きません。
           3. 設定 > 時刻と言語 > 言語と地域 > 日本語 > 言語のオプション > キーボード で LIMEE を確かめます。
              表示されていなければ追加します。
           4. Win + Space で LIMEE に切り替えて、メモ帳などで入力します。
@@ -65,10 +72,15 @@ jobs:
           入れ替えたあとは、使っているアプリを再起動してください。
           開いたままのアプリは、古い DLL を使い続けます。
 
+          変換サーバーが動いているかは、タスク マネージャーの「詳細」タブで lime-server.exe を探すと分かります。
+          止めたいときは、そこで終了するか、scripts\dev-uninstall.ps1 を実行します。
+          通信は PC の中だけで、ネットワークには何も送りません。
+
           外すときは、別の入力方式に切り替えてから、scripts\dev-uninstall.ps1 を同じ方法で実行します。
           そのあとサインアウトして、もう一度 -RemoveFiles を付けて実行すると、ファイルを削除します。
 
           ライセンスは LICENSE と licenses フォルダーにあります。
+          変換モデル（jinen-v2-xsmall）は CC BY-SA 4.0 で、出典の表示も licenses\jinen-v2-xsmall.txt にあります。
           '@ | Set-Content -Path "$dir\INSTALL.txt" -Encoding utf8BOM
           $zip = Join-Path $env:RUNNER_TEMP "$name.zip"
           Compress-Archive -Path $dir -DestinationPath $zip
