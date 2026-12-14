@@ -16,35 +16,29 @@ fn shown(parts: &[(&str, &str)]) -> Vec<Segment> {
         .collect()
 }
 
-fn kept(parts: &[(&str, &str)], kana: &str, reconvert_last: usize) -> usize {
-    Converter::keepable(&shown(parts), kana, reconvert_last)
+fn fitting(parts: &[(&str, &str)], kana: &str) -> usize {
+    Converter::fitting(&shown(parts), kana)
 }
 
 const SHOWN: [(&str, &str); 3] = [("きょうは", "今日は"), ("あめが", "雨が"), ("ふる", "降る")];
 
 #[test]
-fn when_text_is_added_all_but_the_last_bunsetsu_are_kept() {
-    assert_eq!(kept(&SHOWN, "きょうはあめがふるよ", 1), 2);
+fn every_bunsetsu_counts_when_text_is_added() {
+    assert_eq!(fitting(&SHOWN, "きょうはあめがふるよ"), 3);
+    assert_eq!(fitting(&SHOWN, "きょうはあめがふる"), 3);
 }
 
 #[test]
-fn how_many_bunsetsu_are_given_back_is_chosen_by_the_caller() {
-    assert_eq!(kept(&SHOWN, "きょうはあめがふるよ", 0), 3);
-    assert_eq!(kept(&SHOWN, "きょうはあめがふるよ", 2), 1);
-    assert_eq!(kept(&SHOWN, "きょうはあめがふるよ", 9), 0);
+fn the_bunsetsu_that_no_longer_fit_do_not_count_when_text_is_removed() {
+    assert_eq!(fitting(&SHOWN, "きょうはあめがふ"), 2);
+    assert_eq!(fitting(&SHOWN, "きょうはあめが"), 2);
+    assert_eq!(fitting(&SHOWN, "きょうはあめ"), 1);
 }
 
 #[test]
-fn when_text_is_removed_every_bunsetsu_that_still_fits_is_kept() {
-    assert_eq!(kept(&SHOWN, "きょうはあめがふ", 1), 2);
-    assert_eq!(kept(&SHOWN, "きょうはあめが", 1), 2);
-    assert_eq!(kept(&SHOWN, "きょうはあめ", 1), 1);
-}
-
-#[test]
-fn nothing_is_kept_of_text_that_does_not_begin_the_same() {
-    assert_eq!(kept(&SHOWN, "あしたはあめがふる", 0), 0);
-    assert_eq!(kept(&[], "あ", 1), 0);
+fn nothing_fits_text_that_does_not_begin_the_same() {
+    assert_eq!(fitting(&SHOWN, "あしたはあめがふる"), 0);
+    assert_eq!(fitting(&[], "あ"), 0);
 }
 
 fn dictionary() -> Dictionary {

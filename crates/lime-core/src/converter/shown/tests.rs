@@ -142,3 +142,33 @@ fn a_later_answer_replaces_what_was_carried() {
     assert_eq!(next.basis(), Basis::Answer);
     assert_eq!(bunsetsu(&next), ["今日は", "雨が", "降る"]);
 }
+
+#[test]
+fn words_the_dictionary_made_after_an_answer_are_not_carried_over() {
+    let d = dictionary();
+    let converter = Converter::new(&d);
+    let first = answered(&d).continued(&converter, "きょうはあめがふ", 0);
+    assert_eq!(bunsetsu(&first), ["今日は", "雨が", "不"]);
+    let next = first.continued(&converter, "きょうはあめがふる", 0);
+    assert_eq!(
+        bunsetsu(&next),
+        ["今日は", "雨が", "古"],
+        "ふる is converted as one word, not ふ and る"
+    );
+}
+
+#[test]
+fn removing_text_keeps_the_answered_words_that_were_carried_but_not_the_dictionarys() {
+    let d = dictionary();
+    let converter = Converter::new(&d);
+    let longer = answered(&d).continued(&converter, "きょうはあめがふる", KEEP_ONE);
+    assert_eq!(bunsetsu(&longer), ["今日は", "飴が", "古"]);
+    let back = longer.continued(&converter, "きょうはあめがふ", KEEP_ONE);
+    assert_eq!(bunsetsu(&back), ["今日は", "飴が", "不"]);
+    let back = longer.continued(&converter, "きょう", KEEP_ONE);
+    assert_eq!(
+        bunsetsu(&back),
+        ["京"],
+        "今日は no longer fits, so nothing is kept"
+    );
+}

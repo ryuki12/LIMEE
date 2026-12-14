@@ -9,29 +9,21 @@
 use super::{BOUNDARY_POS, Converter, Segment, bunsetsu};
 
 impl Converter<'_> {
-    /// How many of the leading `shown` bunsetsu stay as they are now that the text is `kana`.
-    ///
-    /// Only bunsetsu that still begin `kana` stay. When all of them do, text was added at
-    /// the end, and the last `reconvert_last` of them are given back to be converted again
-    /// with it. When some no longer fit, text was removed, and every bunsetsu that still
-    /// fits stays: the end now is where a bunsetsu ended before.
-    pub fn keepable(shown: &[Segment], kana: &str, reconvert_last: usize) -> usize {
+    /// How many of the leading `shown` bunsetsu still begin `kana`, as they are.
+    pub(super) fn fitting(shown: &[Segment], kana: &str) -> usize {
         let mut end = 0;
-        let mut count = 0;
-        for segment in shown {
+        for (count, segment) in shown.iter().enumerate() {
             let next = end + segment.reading.len();
             if kana.get(end..next) != Some(segment.reading.as_str()) {
                 return count;
             }
             end = next;
-            count += 1;
         }
-        count.saturating_sub(reconvert_last)
+        shown.len()
     }
 
     /// `kept` as it is, then the rest of `kana` converted as the dictionary would, joined to
-    /// the last kept word as it is. `kept` must be what `keepable` returned for `kana`; a
-    /// `kept` that does not begin `kana` is not used.
+    /// the last kept word as it is. A `kept` that does not begin `kana` is not used.
     pub fn convert_after(&self, kept: &[Segment], kana: &str) -> Vec<Segment> {
         let length: usize = kept.iter().map(|s| s.reading.len()).sum();
         let begins = kept

@@ -5,6 +5,10 @@
 //! own text back for the part already settled by the last answer, so that text would flip
 //! back and forth. `Shown` is the state machine that prevents it: dictionary, answer,
 //! and the words of an answer carried over into the next keystroke.
+//!
+//! Only words that came from an answer are carried over. The words the dictionary made
+//! after it are converted again with every keystroke, so that when answers stop coming the
+//! text is never worse than the dictionary's, plus what the last answer settled.
 
 use super::{Converter, Segment};
 
@@ -23,6 +27,8 @@ pub enum Basis {
 pub struct Shown {
     segments: Vec<Segment>,
     basis: Basis,
+    /// How many of the leading bunsetsu came from an answer.
+    answered: usize,
 }
 
 impl Shown {
@@ -36,6 +42,7 @@ impl Shown {
         Shown {
             segments,
             basis: Basis::Dictionary,
+            answered: 0,
         }
     }
 
@@ -57,9 +64,12 @@ impl Shown {
     }
 
     /// The conversion of `kana`, which is this one's reading with text added or removed at
-    /// the end. After an answer, the bunsetsu it settled are kept (`Converter::keepable`,
-    /// with `reconvert_last` given back) and only the end is converted again, joined to
-    /// them. Without an answer in it, the dictionary converts everything, as it always has.
+    /// the end. The bunsetsu an answer settled are kept, and the rest is converted again by
+    /// the dictionary, joined to them. When text was added, the last `reconvert_last` of
+    /// them are converted again too, since they can still change as the word completes.
+    /// When text was removed, every one that still fits is kept: the end now is where a
+    /// bunsetsu ended before. Without an answer in it, the dictionary converts everything,
+    /// as it always has.
     pub fn continued(&self, converter: &Converter, kana: &str, reconvert_last: usize) -> Shown {
         if self.basis == Basis::Dictionary {
             return Shown::dictionary(converter, kana);
@@ -67,13 +77,19 @@ impl Shown {
         if self.reading() == kana {
             return self.clone();
         }
-        let kept = Converter::keepable(&self.segments, kana, reconvert_last);
+        let fitting = Converter::fitting(&self.segments, kana);
+        let kept = if fitting == self.segments.len() {
+            self.answered.saturating_sub(reconvert_last)
+        } else {
+            fitting.min(self.answered)
+        };
         if kept == 0 {
             return Shown::dictionary(converter, kana);
         }
         Shown {
             segments: converter.convert_after(&self.segments[..kept], kana),
             basis: Basis::Carried,
+            answered: kept,
         }
     }
 
@@ -81,6 +97,7 @@ impl Shown {
     /// spell it from `kana` (`Converter::convert_to`).
     pub fn answered(&self, converter: &Converter, kana: &str, surface: &str) -> Option<Shown> {
         converter.convert_to(kana, surface).map(|segments| Shown {
+            answered: segments.len(),
             segments,
             basis: Basis::Answer,
         })
