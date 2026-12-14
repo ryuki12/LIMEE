@@ -81,12 +81,25 @@ impl Converter<'_> {
         lattice: &mut Lattice,
         memo: &mut Vec<super::Reach>,
         kana: &str,
-        (start, at): (usize, usize),
+        place: (usize, usize),
         target: &Target,
     ) {
         memo.clear();
-        let rest = &kana[start..];
-        for entry in self.dict.common_prefix(rest) {
+        self.expand_words_to(lattice, memo, kana, place, target);
+        self.expand_numerals(lattice, memo, kana, place, target);
+        self.expand_kana_to(lattice, memo, kana, place, target);
+    }
+
+    /// Dictionary words that read the reading here and are what the text has here.
+    fn expand_words_to(
+        &self,
+        lattice: &mut Lattice,
+        memo: &mut Vec<super::Reach>,
+        kana: &str,
+        (start, at): (usize, usize),
+        target: &Target,
+    ) {
+        for entry in self.dict.common_prefix(&kana[start..]) {
             let end = start + entry.reading_len;
             let Some(target_end) = target.spelled_by(at, entry.surface()) else {
                 continue;
@@ -109,27 +122,38 @@ impl Converter<'_> {
             };
             lattice.push(end, node);
         }
-        self.expand_numerals(lattice, memo, kana, (start, at), target);
-        let Some(c) = rest.chars().next() else {
+    }
+
+    /// The kana of the reading here, standing for itself where the text has it.
+    fn expand_kana_to(
+        &self,
+        lattice: &mut Lattice,
+        memo: &mut Vec<super::Reach>,
+        kana: &str,
+        (start, at): (usize, usize),
+        target: &Target,
+    ) {
+        let Some(c) = kana[start..].chars().next() else {
             return;
         };
-        if let Some((target_end, shown)) = target.stood_for_by(at, c) {
-            let unknown = self.dict.unknown_pos();
-            let reach = self.reach_cached::<true>(lattice, memo, (start, at), unknown);
-            let node = Node {
-                start,
-                source: Source::Unknown,
-                left_id: unknown,
-                right_id: unknown,
-                cost: UNKNOWN_CHAR_COST,
-                total: reach.cost + UNKNOWN_CHAR_COST,
-                prev: reach.prev,
-                next_ending_here: NO_NODE,
-                target_end: target_end as u32,
-                shown,
-            };
-            lattice.push(start + c.len_utf8(), node);
-        }
+        let Some((target_end, shown)) = target.stood_for_by(at, c) else {
+            return;
+        };
+        let unknown = self.dict.unknown_pos();
+        let reach = self.reach_cached::<true>(lattice, memo, (start, at), unknown);
+        let node = Node {
+            start,
+            source: Source::Unknown,
+            left_id: unknown,
+            right_id: unknown,
+            cost: UNKNOWN_CHAR_COST,
+            total: reach.cost + UNKNOWN_CHAR_COST,
+            prev: reach.prev,
+            next_ending_here: NO_NODE,
+            target_end: target_end as u32,
+            shown,
+        };
+        lattice.push(start + c.len_utf8(), node);
     }
 }
 

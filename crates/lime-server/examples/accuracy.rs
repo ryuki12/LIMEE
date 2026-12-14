@@ -43,7 +43,7 @@ use data::{Item, load_items};
 use lime_core::{Converter as DictConverter, Dictionary};
 use lime_server::{Converter, KarukanRefiner, NeuralConverter, find_model_dir, inference_threads};
 use neural::{CONVERT_BUDGET, Engine, Output};
-use read_back::read_back;
+use read_back::{ReadBack, read_back};
 use report::{Record, Report};
 
 const DATA_FILE: &str = "data/ajimee/evaluation_items.json";
@@ -137,6 +137,31 @@ fn production_answers(items: &[Item], model_dir: &Path) -> Result<Vec<String>, S
         .collect())
 }
 
+/// 答えを読み直す。辞書と同じく、1 回目は辞書のページが読み込まれる分が混ざるので、
+/// 時間は 2 回目で測る。
+fn read_back_all(
+    items: &[Item],
+    reverse: bool,
+    dict: &Dictionary,
+    neural: &[Output],
+) -> Vec<ReadBack> {
+    let once = || {
+        convert_all(items, reverse, |at, item| {
+            read_back(dict, item, &neural[at].text)
+        })
+    };
+    once();
+    once()
+}
+
+fn run_live(items: &[Item], dict: &Dictionary, engine: &Engine) {
+    let typings: Vec<_> = items
+        .iter()
+        .map(|item| live_report::typing_of(engine, &item.kana))
+        .collect();
+    live_report::print(dict, &typings);
+}
+
 fn run(args: &Args) -> Result<(), String> {
     let data_path = find_in_repository(DATA_FILE)
         .ok_or("no benchmark data: run `cargo xtask bench-data`".to_owned())?;
@@ -147,11 +172,7 @@ fn run(args: &Args) -> Result<(), String> {
     let model_dir = find_model_dir(&exe_dir()).ok_or("no model: run `cargo xtask model`")?;
     let engine = Engine::load(&model_dir, args.server_budget.then_some(CONVERT_BUDGET))?;
     if args.live {
-        let typings: Vec<_> = items
-            .iter()
-            .map(|item| live_report::typing_of(&engine, &item.kana))
-            .collect();
-        live_report::print(&dict, &typings);
+        run_live(&items, &dict, &engine);
         return Ok(());
     }
 
@@ -173,13 +194,7 @@ fn run(args: &Args) -> Result<(), String> {
         }
     });
     let production = production_answers(&items, &model_dir)?;
-    // 辞書と同じく、1 回目は辞書のページが読み込まれる分が混ざるので、時間は 2 回目で測る。
-    convert_all(&items, args.reverse, |at, item| {
-        read_back(&dict, item, &neural[at].text)
-    });
-    let read_backs = convert_all(&items, args.reverse, |at, item| {
-        read_back(&dict, item, &neural[at].text)
-    });
+    let read_backs = read_back_all(&items, args.reverse, &dict, &neural);
 
     let records: Vec<Record> = items
         .iter()

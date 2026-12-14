@@ -138,20 +138,7 @@ fn print_header(title: &str) {
     println!("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
 }
 
-pub fn print(dict: &Dictionary, typings: &[Typing]) {
-    let references: Vec<Option<String>> = typings.iter().map(|t| reference_text(dict, t)).collect();
-    let rejected = references.iter().filter(|r| r.is_none()).count();
-    println!(
-        "{rejected} sentences whose last answer is not read back are left out of the final-text check."
-    );
-    let (unreadable, prefixes) = unreadable_prefixes(dict, typings);
-    println!(
-        "{unreadable} of the {prefixes} answers to a prefix are not read back (mostly the engine finishing a word that is not typed yet); the screen is left as it is for them.\n"
-    );
-    println!(
-        "Reversals (a word shown, then another, then the first again) while typing {} sentences kana by kana. Counted per word, in the text already shown.\n",
-        typings.len()
-    );
+fn print_typing_tables(dict: &Dictionary, typings: &[Typing], references: &[Option<String>]) {
     for (arrival, title) in ARRIVALS {
         print_header(title);
         for (rule, label) in TYPING_RULES {
@@ -159,7 +146,7 @@ pub fn print(dict: &Dictionary, typings: &[Typing]) {
                 label,
                 typings,
                 |t| type_sentence(dict, t, rule, arrival),
-                Some(&references),
+                Some(references),
             );
             row.print(rule != Rule::DictionaryOnly);
         }
@@ -174,13 +161,13 @@ pub fn print(dict: &Dictionary, typings: &[Typing]) {
         }
         println!();
     }
+}
+
+fn print_deleting_table(dict: &Dictionary, typings: &[Typing]) {
     let long: Vec<Typing> = typings
         .iter()
         .filter(|t| t.kana.len() >= MIN_CHARS_TO_DELETE_FROM)
-        .map(|t| Typing {
-            kana: t.kana.clone(),
-            answers: t.answers.clone(),
-        })
+        .cloned()
         .collect();
     print_header(&format!(
         "Deleting the last {DELETIONS} kana after typing {} sentences, answers in time (only the deleting is counted)",
@@ -196,4 +183,22 @@ pub fn print(dict: &Dictionary, typings: &[Typing]) {
         row.print(false);
     }
     println!();
+}
+
+pub fn print(dict: &Dictionary, typings: &[Typing]) {
+    let references: Vec<Option<String>> = typings.iter().map(|t| reference_text(dict, t)).collect();
+    let rejected = references.iter().filter(|r| r.is_none()).count();
+    println!(
+        "{rejected} sentences whose last answer is not read back are left out of the final-text check."
+    );
+    let (unreadable, prefixes) = unreadable_prefixes(dict, typings);
+    println!(
+        "{unreadable} of the {prefixes} answers to a prefix are not read back (mostly the engine finishing a word that is not typed yet); the screen is left as it is for them.\n"
+    );
+    println!(
+        "Reversals (a word shown, then another, then the first again) while typing {} sentences kana by kana. Counted per word, in the text already shown.\n",
+        typings.len()
+    );
+    print_typing_tables(dict, typings, &references);
+    print_deleting_table(dict, typings);
 }

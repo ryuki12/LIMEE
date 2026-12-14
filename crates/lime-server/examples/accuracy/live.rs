@@ -11,6 +11,7 @@ use lime_core::{Converter, Dictionary};
 use crate::score::edit_distance;
 
 /// 1 件の文を打つ過程。`answers[k - 1]` は、先頭 k 文字のかなへのニューラルの答え。
+#[derive(Clone)]
 pub struct Typing {
     pub kana: Vec<char>,
     pub answers: Vec<String>,
