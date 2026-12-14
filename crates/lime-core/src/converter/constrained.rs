@@ -12,7 +12,8 @@
 
 use super::target::Target;
 use super::{
-    Converter, Lattice, NO_NODE, Node, Segment, Source, UNKNOWN_CHAR_COST, Word, bunsetsu,
+    BOUNDARY_POS, Converter, Lattice, NO_NODE, Node, Segment, Source, UNKNOWN_CHAR_COST, Word,
+    bunsetsu,
 };
 
 impl Converter<'_> {
@@ -38,7 +39,7 @@ impl Converter<'_> {
         if kana.is_empty() || target.len() == 0 {
             return None;
         }
-        let mut lattice = Lattice::new(kana.len());
+        let mut lattice = Lattice::new(kana.len(), BOUNDARY_POS);
         let mut memo = Vec::new();
         let mut states = Vec::new();
         for (start, _) in kana.char_indices() {

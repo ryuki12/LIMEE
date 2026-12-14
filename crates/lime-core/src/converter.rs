@@ -6,6 +6,7 @@
 
 mod bunsetsu;
 mod constrained;
+mod keeping;
 mod learned;
 mod target;
 
@@ -62,6 +63,8 @@ pub struct Converter<'a> {
 }
 
 struct Lattice {
+    /// Right id of what comes before the text; BOS unless the text continues words already shown.
+    before: u16,
     nodes: Vec<Node>,
     learned: Vec<String>,
     /// Per byte offset: head of the list of nodes that end there.
@@ -69,8 +72,9 @@ struct Lattice {
 }
 
 impl Lattice {
-    fn new(len: usize) -> Lattice {
+    fn new(len: usize, before: u16) -> Lattice {
         Lattice {
+            before,
             nodes: Vec::with_capacity(len * 8),
             learned: Vec::new(),
             ending_at: vec![NO_NODE; len + 1],
@@ -122,7 +126,7 @@ impl<'a> Converter<'a> {
     /// and char `at` of the text.
     fn reach(&self, lattice: &Lattice, (start, at): (usize, usize), left_id: u16) -> Reach {
         if start == 0 {
-            let cost = self.dict.connection_cost(BOUNDARY_POS, left_id);
+            let cost = self.dict.connection_cost(lattice.before, left_id);
             return Reach {
                 left_id,
                 cost,
@@ -253,10 +257,15 @@ impl<'a> Converter<'a> {
     }
 
     fn words(&self, kana: &str) -> Vec<Word> {
+        self.words_after(kana, BOUNDARY_POS)
+    }
+
+    /// The words of `kana`, the first joined to a word whose right id is `before`.
+    fn words_after(&self, kana: &str, before: u16) -> Vec<Word> {
         if kana.is_empty() {
             return Vec::new();
         }
-        let mut lattice = Lattice::new(kana.len());
+        let mut lattice = Lattice::new(kana.len(), before);
         let mut memo = Vec::new();
         for (start, _) in kana.char_indices() {
             self.expand_from(&mut lattice, &mut memo, kana, start);
